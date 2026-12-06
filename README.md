@@ -62,6 +62,7 @@ Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lal
 ## Catatan
 - Upload Scalev jalan otomatis lewat Claude in Chrome di Mac (Chrome harus nyala & login Scalev). Agent nggak nyentuh rekening/pembayaran. Campaign Ads Manager masih manual (checklist di `RINGKASAN.md`).
 - Agent cuma ngurus **produk, checkout page, dan LP** di Scalev. Meta Pixel nggak disentuh.
+- **Pilihan format produk waktu ACC**: PDF, Web App, atau dua-duanya. File di-hosting di GitHub Pages (repo terpisah, folder acak, noindex). Di Scalev pembeli dapat tombol/teks "Akses / Download produk di sini" yang ngarah ke halaman akses: auto-download PDF atau langsung buka web app. Hapus output = file di GitHub ikut dihapus.
 - **Cancel & hapus** ada di semua menu: cancel job yang lagi jalan, hapus riwayat antrian, hapus output/riset (folder dipindah ke Trash Mac, bisa dikembalikan; produk di Scalev nggak ikut kehapus), stop chat.
 - **Auto update**: tiap commit, demo dibuild ulang (git hook `pre-commit`) dan service di Mac di-restart (`post-commit`). Web/PWA yang lagi kebuka ngecek versi dan reload sendiri ke versi terbaru.
 - Tiap riset/ACC/chat pakai kuota Claude Code kamu.

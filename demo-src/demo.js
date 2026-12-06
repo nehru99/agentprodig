@@ -48,7 +48,7 @@
       'RINGKASAN.md',
     ]),
   }];
-const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin landing page'], ['scalev', 'Upload ke Scalev (LP + checkout)'], ['iklan', 'Bikin konten iklan'], ['gpt', 'Bikin prompt Custom GPT'], ['ringkasan', 'Ringkasan + checklist']];
+const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['hosting', 'Upload file produk ke GitHub (link akses)'], ['lp', 'Bikin landing page'], ['scalev', 'Upload ke Scalev (LP + checkout)'], ['iklan', 'Bikin konten iklan'], ['gpt', 'Bikin prompt Custom GPT'], ['ringkasan', 'Ringkasan + checklist']];
   const mkSteps = (st) => STEP_LABELS.map(([key, label]) => ({ key, label, status: st, log: [] }));
   let acc = { P1: { status: 'done', folder: PROD, nama: ideas[0].nama } };
   let jobs = [
@@ -86,7 +86,7 @@ const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin land
       acc[body.kode] = { status: 'running', folder: PROD, nama: idea.nama };
       const job = { id: 'j' + Date.now(), type: 'acc', title: `ACC ${idea.kode} · ${idea.nama}`, status: 'running', created: new Date().toISOString(), started: new Date().toISOString(), source: 'demo', log: [], steps: mkSteps('pending') };
       jobs.unshift(job); emit({ kind: 'job', job });
-      const fake = { produk: 'Write 1-Produk/produk.html', lp: 'Write 2-Landing Page/landing-page.html', scalev: 'chrome:navigate app.scalev.id', iklan: 'Write 3-Konten Iklan/Creative Iklan.md', gpt: 'Write 4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: 'Write RINGKASAN.md' };
+      const fake = { hosting: '📤 Upload PDF ke GitHub', produk: 'Write 1-Produk/produk.html', lp: 'Write 2-Landing Page/landing-page.html', scalev: 'chrome:navigate app.scalev.id', iklan: 'Write 3-Konten Iklan/Creative Iklan.md', gpt: 'Write 4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: 'Write RINGKASAN.md' };
       job.steps.forEach((st, i) => {
         setTimeout(() => { if (job.status === 'cancelled') return; st.status = 'running'; st.started = new Date().toISOString(); st.log = ['🔧 ' + fake[st.key]]; job.current = st.key; emit({ kind: 'job', job }); }, i * 2200);
         setTimeout(() => { if (job.status === 'cancelled') return; st.status = 'done'; emit({ kind: 'job', job }); }, i * 2200 + 2000);
@@ -113,6 +113,7 @@ const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin land
         produk: PROD + '/1-Produk/Planner Libur Sekolah Anak.html', lp: PROD + '/2-Landing Page/landing-page.html',
         iklan: PROD + '/3-Konten Iklan/Creative Iklan Planner Libur Sekolah Anak.md', gpt: PROD + '/4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: PROD + '/RINGKASAN.md',
       },
+      akses: { format: 'pdf', produk: { url: new URL(window.VO_FILE_URL(PROD + '/1-Produk/Planner Libur Sekolah Anak.html'), location.href).href } },
       job: { id: 'j2', status: 'done' }, tree: produk[0].tree,
     }]);
     if (path === '/api/produk') return ok(produk);

@@ -7,6 +7,7 @@ const cron = require('node-cron');
 const config = require('./lib/config');
 const claude = require('./lib/claude');
 const { risetPrompt, accSteps, scalevPrompt, chatGuard } = require('./lib/prompts');
+const hosting = require('./lib/hosting');
 const { execFile } = require('child_process');
 
 const app = express();
@@ -127,7 +128,7 @@ async function pump() {
 }
 
 // Jalankan tahap ACC satu-satu dalam 1 sesi Claude (di-resume), update progres tiap tahap.
-const CRITICAL = new Set(['produk', 'lp']);
+const CRITICAL = new Set(['produk', 'hosting', 'lp']);
 async function runSteps(job) {
   let sessionId = null, cost = 0, failedCritical = false;
   for (const step of job.steps) {
@@ -136,6 +137,18 @@ async function runSteps(job) {
     if (failedCritical) { step.status = 'skipped'; continue; }
     step.status = 'running'; step.started = new Date().toISOString(); job.current = step.key;
     saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+    if (step.server === 'hosting') { // tahap tanpa Claude: upload file produk ke GitHub Pages
+      const log = (line) => { step.log = [...(step.log || []), line].slice(-8); job.log = [...(job.log || []), line].slice(-40); broadcast({ kind: 'joblog', id: job.id, step: step.key, line }); };
+      try {
+        const a = await hosting.publishProduct(job.folderAbs, job.format || 'pdf', log);
+        step.status = job.cancelled ? 'cancelled' : 'done';
+        step.note = 'Link akses: ' + a.produk.url + (a.live ? '' : ' (Pages masih proses)');
+      } catch (e) { step.status = job.cancelled ? 'cancelled' : 'error'; step.note = e.message; }
+      step.finished = new Date().toISOString();
+      if (step.status === 'error') failedCritical = true;
+      saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+      continue;
+    }
     const r = await runOne(job, step.prompt, { sessionId: step.fresh ? null : sessionId, chrome: !!step.chrome, step });
     if (!step.fresh) sessionId = r.sessionId || sessionId;
     cost += r.cost || 0;
@@ -233,6 +246,7 @@ app.post('/api/riset/run', (req, res) => res.json(publicJob(startRiset(today(), 
 // ---------- API: ACC ----------
 app.post('/api/acc', (req, res) => {
   const { date, kode } = req.body;
+  const format = ['pdf', 'webapp', 'both'].includes(req.body.format) ? req.body.format : 'pdf';
   const json = readJSON(path.join(config.RISET_DIR, String(date), 'ide.json'));
   const idea = json && (json.ideas || []).find((i) => i.kode === kode);
   if (!idea) return res.status(404).json({ error: 'Ide nggak ketemu' });
@@ -243,8 +257,8 @@ app.post('/api/acc', (req, res) => {
   const folder = path.join(config.PRODUK_DIR, name);
   for (const sub of ['1-Produk/Order Bump', '2-Landing Page', '3-Konten Iklan', '4-Prompt Custom GPT']) fs.mkdirSync(path.join(folder, sub), { recursive: true });
   fs.writeFileSync(path.join(folder, 'ide.json'), JSON.stringify({ ...idea, riset: date }, null, 2));
-  const steps = accSteps({ idea, date, folder }).map((st) => ({ ...st, status: 'pending', log: [] }));
-  const job = addJob({ type: 'acc', accKey: key, date, kode, title: `ACC ${kode} · ${idea.nama}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
+  const steps = accSteps({ idea, date, folder, format }).map((st) => ({ ...st, status: 'pending', log: [] }));
+  const job = addJob({ type: 'acc', accKey: key, date, kode, title: `ACC ${kode} · ${idea.nama}`, format, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
   state.acc[key] = { status: 'running', folder: path.relative(config.outputDir, folder), jobId: job.id, nama: idea.nama };
   saveState();
   res.json(state.acc[key]);
@@ -256,7 +270,9 @@ app.post('/api/scalev', (req, res) => {
   if (!folder || !fs.existsSync(path.join(folder, '2-Landing Page'))) return res.status(404).json({ error: 'Folder produk nggak ketemu' });
   if (state.jobs.some((j) => j.folderAbs === folder && (j.status === 'running' || j.status === 'queued'))) return res.status(409).json({ error: 'Produk ini masih diproses' });
   const steps = [{ key: 'scalev', label: 'Upload ke Scalev (produk + checkout + LP)', chrome: true, fresh: true, prompt: scalevPrompt(folder), status: 'pending', log: [] }];
-  const job = addJob({ type: 'scalev', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
+  const meta = readJSON(path.join(folder, '1-Produk', 'produk.json')) || {};
+  if (!fs.existsSync(path.join(folder, '1-Produk', 'akses.json'))) steps.unshift({ key: 'hosting', label: 'Upload file produk ke GitHub (link akses)', server: 'hosting', status: 'pending', log: [] });
+  const job = addJob({ type: 'scalev', format: meta.format || 'pdf', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
   res.json(publicJob(job));
 });
 
@@ -315,10 +331,12 @@ app.post('/api/output/delete', async (req, res) => {
   if (!folder || path.dirname(folder) !== path.resolve(config.PRODUK_DIR) || !fs.existsSync(folder)) return res.status(404).json({ error: 'Folder nggak ketemu' });
   const active = state.jobs.find((j) => j.folderAbs === folder && ['running', 'queued'].includes(j.status));
   if (active) cancelJob(active);
+  let github = false;
+  if (req.body.github !== false) github = await hosting.unpublishProduct(folder).catch(() => false);
   if (!(await moveToTrash(folder))) return res.status(500).json({ error: 'Gagal hapus folder' });
   for (const [k, v] of Object.entries(state.acc)) if (v.folder === path.relative(config.outputDir, folder)) delete state.acc[k];
   saveState();
-  res.json({ ok: true });
+  res.json({ ok: true, github });
 });
 // Hapus hasil riset 1 hari (folder ke Trash)
 app.post('/api/riset/delete', async (req, res) => {
@@ -352,6 +370,7 @@ app.get('/api/output', (req, res) => {
     return {
       name: e.name, path: rel(full), mtime: fs.statSync(full).mtimeMs,
       idea: readJSON(path.join(full, 'ide.json')), produk, scalev: readJSON(path.join(full, 'scalev.json')),
+      akses: readJSON(path.join(full, '1-Produk', 'akses.json')),
       files: {
         produk: rel(mainPdf && fs.existsSync(mainPdf) ? mainPdf : main && fs.existsSync(main) ? main : findFile(pdir, /\.(pdf|html?)$/i)),
         produkHtml: rel(main && fs.existsSync(main) ? main : null),

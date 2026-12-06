@@ -187,10 +187,26 @@ function renderIdeas() {
   $$('[data-acc]', list).forEach((b) => (b.onclick = () => doAcc(b.dataset.acc)));
   $$('[data-go]', list).forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
 }
+function pickFormat(i) {
+  return new Promise((resolve) => {
+    const el = document.createElement('div');
+    el.className = 'sheet';
+    el.innerHTML = `<div class="sheet-card fmt"><h3>ACC ${esc(i.kode)} · ${esc(i.nama)}</h3>
+      <p class="muted">Produknya mau dibikin bentuk apa? File di-hosting di GitHub, pembeli dapat link <b>"Akses / Download produk di sini"</b> dari Scalev.</p>
+      <button class="fopt" data-f="pdf"><span>📕</span><div><b>PDF</b><small>Link langsung auto-download PDF</small></div></button>
+      <button class="fopt" data-f="webapp"><span>🚀</span><div><b>Web App</b><small>Link langsung buka aplikasinya</small></div></button>
+      <button class="fopt" data-f="both"><span>📦</span><div><b>PDF + Web App</b><small>Auto-download PDF + tombol buka app</small></div></button>
+      <p class="muted small">Habis itu agent jalan sendiri: produk → upload GitHub → LP → Scalev (produk, checkout, LP) → konten iklan → prompt GPT. 20–60 menit.</p>
+      <button class="btn block" data-f="">Batal</button></div>`;
+    document.body.appendChild(el);
+    el.onclick = (e) => { const b = e.target.closest('[data-f]'); if (!b && e.target !== el) return; el.remove(); resolve(b ? b.dataset.f || null : null); };
+  });
+}
 async function doAcc(kode) {
   const i = risetData.data.ideas.find((x) => x.kode === kode);
-  if (!confirm(`ACC ${kode} — ${i.nama}?\n\nAgent bakal: bikin produk + order bump → landing page → upload ke Scalev (LP + checkout) lewat Chrome di Mac → konten iklan → prompt Custom GPT. Prosesnya 20–60 menit, pantau di menu Antrian.`)) return;
-  try { await api('/api/acc', { method: 'POST', body: { date: risetData.date, kode } }); toast(`ACC ${kode} masuk antrian`); await loadStatus(); setTab('antrian'); }
+  const format = await pickFormat(i);
+  if (!format) return;
+  try { await api('/api/acc', { method: 'POST', body: { date: risetData.date, kode, format } }); toast(`ACC ${kode} masuk antrian`); await loadStatus(); setTab('antrian'); }
   catch (e) { toast(e.message); }
 }
 
@@ -209,14 +225,14 @@ async function loadOutput() {
     const fileBtn = (k, icon, label) => p.files[k] ? `<button class="olink" data-file="${esc(p.files[k])}"><span>${icon}</span><b>${label}</b><small>${esc(p.files[k].split('/').pop())}</small></button>` : `<div class="olink off"><span>${icon}</span><b>${label}</b><small>${running ? 'lagi dibikin…' : 'belum ada'}</small></div>`;
     const scBadge = sc.lp_url ? `<span class="tag-acc done">LP live</span>` : running ? `<span class="tag-acc running">⏳ diproses</span>` : `<span class="tag-acc error">Belum di Scalev</span>`;
     return `<div class="out">
-      <div class="out-h"><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? esc(p.idea.kode) + ' · ' : ''}<span class="hl">${price ? rp(price) : ''}</span>${p.produk && p.produk.order_bump ? ` · bump ${rp(p.produk.order_bump.harga)}` : ''}</small></div>${scBadge}</div>
+      <div class="out-h"><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? esc(p.idea.kode) + ' · ' : ''}<span class="hl">${price ? rp(price) : ''}</span>${p.produk && p.produk.order_bump ? ` · bump ${rp(p.produk.order_bump.harga)}` : ''}</small></div>${scBadge}<button class="iconbtn" title="Hapus output" data-delout="${esc(p.path)}">🗑</button></div>
       <div class="scalev">
         <p class="eyebrow">Scalev</p>
-        ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link produk', sc.produk_url || sc.dashboard_url)}
-          <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, (sc.produk_url || sc.dashboard_url) && 'Produk: ' + (sc.produk_url || sc.dashboard_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
+        ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link akses produk', (p.akses && p.akses.produk.url) || sc.produk_url)}${p.akses && p.akses.order_bump ? linkRow('🎁', 'Link akses order bump', p.akses.order_bump.url) : ''}
+          <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, ((p.akses && p.akses.produk.url) || sc.produk_url) && 'Produk: ' + ((p.akses && p.akses.produk.url) || sc.produk_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
           ${sc.catatan ? `<p class="${window.VO_DEMO ? 'demo-warn' : 'muted small'}">${esc(sc.catatan)}</p>` : ''}`
-        : running ? `<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
-        : `<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
+        : running ? `${p.akses ? linkRow('📦', 'Link akses produk', p.akses.produk.url) : ''}<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
+        : `${p.akses ? linkRow('📦', 'Link akses produk', p.akses.produk.url) : ''}<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
            <button class="btn primary block" data-scalev="${esc(p.path)}">Upload ke Scalev sekarang <span>→</span></button>`}
       </div>
       <div class="olinks">
@@ -239,7 +255,7 @@ async function loadOutput() {
     try { await api(`/api/jobs/${b.dataset.cancelOut}/cancel`, { method: 'POST' }); toast('Dibatalin'); loadStatus(); setTimeout(loadOutput, 800); } catch (e) { toast(e.message); }
   }));
   $$('[data-delout]', box).forEach((b) => (b.onclick = async () => {
-    if (!confirm('Hapus output ini?\n\nFolder produk dipindah ke Trash Mac (masih bisa dikembalikan). Produk/LP yang udah ada di Scalev NGGAK ikut kehapus, hapus manual di Scalev kalau perlu.')) return;
+    if (!confirm('Hapus output ini?\n\n• Folder produk dipindah ke Trash Mac (masih bisa dikembalikan)\n• File produk di GitHub ikut dihapus (link akses mati)\n• Produk/LP di Scalev NGGAK ikut kehapus, hapus manual di Scalev kalau perlu')) return;
     try { await api('/api/output/delete', { method: 'POST', body: { folder: b.dataset.delout } }); toast('Output dihapus'); loadOutput(); loadStatus(); } catch (e) { toast(e.message); }
   }));
   $$('[data-scalev]', box).forEach((b) => (b.onclick = async () => {
