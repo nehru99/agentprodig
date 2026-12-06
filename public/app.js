@@ -301,6 +301,8 @@ let deferredPrompt = null;
 const installDismissed = () => Number(localStorage.vo_install_x || 0) > Date.now();
 function showInstallBar() {
   if (isStandalone || installDismissed()) return;
+  // tampil sekali, lalu diem 3 hari (nggak muncul tiap refresh)
+  localStorage.vo_install_x = Date.now() + 3 * 864e5;
   $('#installHint').textContent = deferredPrompt ? 'Pasang di home screen, kebuka fullscreen kayak aplikasi.'
     : isIOS ? 'Tap Install buat lihat caranya (cuma 2 langkah).' : 'Pasang di home screen biar kebuka kayak aplikasi.';
   $('#installBar').classList.remove('hidden');
