@@ -168,6 +168,7 @@ async function runSteps(job) {
       saveState(); broadcast({ kind: 'job', job: publicJob(job) });
       continue;
     }
+    if (step.chrome) await ensureChrome();
     const r = await runOne(job, step.prompt, { sessionId: step.fresh ? null : sessionId, chrome: !!step.chrome, step });
     if (!step.fresh) sessionId = r.sessionId || sessionId;
     cost += r.cost || 0;
@@ -187,6 +188,15 @@ async function runSteps(job) {
   const last = job.steps[job.steps.length - 1];
   job.result = last.result || '';
   job.status = failedCritical ? 'error' : job.steps.some((s) => s.status === 'error') ? 'warning' : 'done';
+}
+
+// Tahap Scalev butuh Chrome (yang udah login Scalev) kebuka. Habis Mac nyala, Chrome belum tentu jalan:
+// buka di background tanpa ngerebut layar, lalu kasih waktu extension Claude nyambung.
+function ensureChrome() {
+  return new Promise((resolve) => execFile('pgrep', ['-x', 'Google Chrome'], (err) => {
+    if (!err) return resolve();
+    execFile('open', ['-g', '-a', 'Google Chrome'], () => setTimeout(resolve, 15000));
+  }));
 }
 
 // Printable HTML -> PDF pakai Chrome headless (buat file pengiriman Scalev).
