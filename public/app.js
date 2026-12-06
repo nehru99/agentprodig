@@ -292,6 +292,43 @@ async function boot() {
   connectEvents();
   setTab(currentTab);
 }
+// ---------- install app banner ----------
+const ua = navigator.userAgent;
+const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /android/i.test(ua);
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let deferredPrompt = null;
+const installDismissed = () => Number(localStorage.vo_install_x || 0) > Date.now();
+function showInstallBar() {
+  if (isStandalone || installDismissed()) return;
+  $('#installHint').textContent = deferredPrompt ? 'Pasang di home screen, kebuka fullscreen kayak aplikasi.'
+    : isIOS ? 'Tap Install buat lihat caranya (cuma 2 langkah).' : 'Pasang di home screen biar kebuka kayak aplikasi.';
+  $('#installBar').classList.remove('hidden');
+}
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; showInstallBar(); });
+window.addEventListener('appinstalled', () => { $('#installBar').classList.add('hidden'); toast('Virtual Office ke-install ✅'); });
+$('#installBtn').onclick = async () => {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    if (outcome === 'accepted') $('#installBar').classList.add('hidden');
+    return;
+  }
+  const steps = isIOS
+    ? ['Buka halaman ini di <b>Safari</b> (bukan Chrome/IG).', 'Tap tombol <b>Share</b> (kotak dengan panah ke atas) di bawah layar.', 'Scroll, pilih <b>Add to Home Screen</b> / <b>Tambahkan ke Layar Utama</b>.', 'Tap <b>Add</b>. Icon <b>VO</b> muncul di home screen.']
+    : isAndroid
+    ? ['Buka halaman ini di <b>Chrome</b>.', 'Tap menu <b>⋮</b> di kanan atas.', 'Pilih <b>Install app</b> atau <b>Add to Home screen</b>.', 'Tap <b>Install / Add</b>. Icon <b>VO</b> muncul di home screen.']
+    : ['Di Chrome/Edge, klik icon <b>Install</b> (monitor + panah) di ujung kanan address bar.', 'Atau buka menu <b>⋮</b> → <b>Cast, save, and share</b> → <b>Install page as app</b>.', 'Di Safari Mac: menu <b>File</b> → <b>Add to Dock</b>.'];
+  $('#installSteps').innerHTML = steps.map((t) => `<li><span>${t}</span></li>`).join('');
+  $('#installSheet').classList.remove('hidden');
+};
+$('#sheetOk').onclick = () => $('#installSheet').classList.add('hidden');
+$('#installSheet').onclick = (e) => { if (e.target.id === 'installSheet') $('#installSheet').classList.add('hidden'); };
+$('#installX').onclick = () => { localStorage.vo_install_x = Date.now() + 3 * 864e5; $('#installBar').classList.add('hidden'); };
+// iOS & HTTP lokal nggak punya prompt otomatis -> tampilkan banner manual
+setTimeout(() => { if (!deferredPrompt && !$('#app').classList.contains('hidden')) showInstallBar(); }, 2500);
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').classList.contains('hidden')) { loadStatus(); setTab(currentTab); } });
 boot();

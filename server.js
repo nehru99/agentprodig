@@ -6,7 +6,7 @@ const os = require('os');
 const cron = require('node-cron');
 const config = require('./lib/config');
 const claude = require('./lib/claude');
-const { risetPrompt, accPrompt } = require('./lib/prompts');
+const { risetPrompt, accPrompt, chatGuard } = require('./lib/prompts');
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -112,7 +112,7 @@ if (!config.noSchedule) setInterval(() => {
   const d = today();
   if (nowHM() < config.scheduleTime) return;
   if (fs.existsSync(path.join(config.RISET_DIR, d, 'ide.json'))) return;
-  if (state.jobs.some((j) => j.type === 'riset' && j.date === d)) return;
+  if (state.jobs.some((j) => j.type === 'riset' && j.date === d && j.status !== 'error')) return;
   startRiset(d, 'catch-up');
 }, 60 * 1000);
 
@@ -233,7 +233,7 @@ app.post('/api/chats/:id/message', async (req, res) => {
 
   const tools = [];
   const r = await claude.run({
-    prompt: text, sessionId: c.sessionId,
+    prompt: text, sessionId: c.sessionId, extraSystem: chatGuard(),
     onEvent: (e) => {
       if (e.type === 'delta') broadcast({ kind: 'chat', id, delta: e.text });
       if (e.type === 'text') broadcast({ kind: 'chat', id, blockEnd: true });

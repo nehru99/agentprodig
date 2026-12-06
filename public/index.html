@@ -134,6 +134,20 @@
   </div>
   <div id="viewerBody" class="viewer-body"></div>
 </div>
+<div id="installBar" class="install hidden">
+  <div class="install-ico"><img src="/icons/icon-192.png" alt=""></div>
+  <div class="install-txt"><b>Install Virtual Office</b><span id="installHint">Pasang di home screen biar kebuka kayak aplikasi.</span></div>
+  <button class="btn primary sm" id="installBtn">Install</button>
+  <button class="install-x" id="installX" aria-label="Tutup">✕</button>
+</div>
+<div id="installSheet" class="sheet hidden">
+  <div class="sheet-card">
+    <p class="eyebrow">Install app</p>
+    <h3>Pasang di <span class="hl">home screen.</span></h3>
+    <ol id="installSteps" class="steps"></ol>
+    <button class="btn primary block" id="sheetOk">Oke, ngerti</button>
+  </div>
+</div>
 <div id="toast" class="toast hidden"></div>
 
 <script src="/app.js"></script>

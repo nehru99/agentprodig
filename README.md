@@ -13,7 +13,8 @@ jadi hasilnya sama kayak ngobrol langsung di Claude Code.
   - `3-Konten Iklan/Creative Iklan <nama>.md` (brief, 10 hook, 3 script, primary text, headline, ide gambar, batch 1 & 2)
   - `4-Prompt Custom GPT/` (Instructions, Conversation Starters, Knowledge) buat bikin konten iklan di ChatGPT: beda angle ala Andromeda, ngejar CTR tinggi
   - `RINGKASAN.md` + checklist yang tinggal kamu kerjain (upload Scalev, campaign PAUSED, Publish)
-- **Chat** langsung ke Claude Code di Mac (riwayat tersimpan, bisa `ACC K2`, `CEK` + angka iklan, revisi, dll).
+- **Chat** langsung ke Claude Code di Mac (riwayat tersimpan, bisa `ACC K2`, `CEK` + angka iklan, revisi, dll). Khusus topik Virtual Office; pertanyaan di luar itu ditolak.
+- **Banner Install app** (Android: tombol install langsung; iPhone: panduan Add to Home Screen).
 - **Viewer file**: preview landing page, baca markdown, copy, download, semua dari HP.
 - Responsive (HP/tablet/desktop), bisa di-install sebagai PWA.
 
@@ -32,7 +33,7 @@ bash scripts/install-launchd.sh     # auto-start tiap Mac login
 ```
 PIN login ada di `data/config.json` (field `pin`, dibuat otomatis, nggak ikut ke git).
 Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lalu restart:
-`launchctl kickstart -k gui/$(id -u)/com.nehruw.virtualoffice`
+`bash scripts/restart.sh` (nunggu dulu kalau ada riset/ACC/chat yang lagi jalan)
 
 ## Akses dari HP
 - **Satu WiFi sama Mac:** buka `http://<IP-Mac>:8787` (IP-nya ada di `data/server.log`).
