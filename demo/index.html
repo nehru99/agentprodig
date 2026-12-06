@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5a17c806bd">
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 </head>
@@ -57,6 +57,7 @@
           <div class="hero-actions">
             <select id="dateSel"></select>
             <button class="btn primary" id="runRiset">Riset sekarang <span>→</span></button>
+            <button class="btn danger" id="delRiset" title="Hapus riset tanggal ini">🗑</button>
           </div>
         </div>
 
@@ -83,14 +84,9 @@
           <p class="lead" id="queueSub">Tiap ide yang di-ACC dikerjain per tahap. Pantau sampai mana di sini.</p>
         </div>
         <div id="queueList" class="jobs"></div>
-        <h2 class="sec">Riwayat <span class="hl">selesai.</span></h2>
+        <div class="sec-row"><h2 class="sec">Riwayat <span class="hl">selesai.</span></h2><button class="btn sm danger" id="clearHistory">Hapus semua riwayat</button></div>
         <div id="historyList" class="jobs"></div>
-        <h2 class="sec">Peng<span class="hl">aturan.</span></h2>
-        <form class="card settings" id="settingsForm">
-          <label>Meta Pixel / Dataset ID <small class="muted">(dipasang otomatis di LP Scalev)</small></label>
-          <div class="row"><input id="pixelId" inputmode="numeric" placeholder="contoh: 1234567890123456"><button class="btn primary">Simpan</button></div>
-          <p class="muted" id="settingsInfo"></p>
-        </form>
+        <p class="muted small" id="settingsInfo" style="margin-top:22px"></p>
       </section>
 
       <!-- OUTPUT -->
@@ -121,6 +117,7 @@
             <form class="composer" id="composer">
               <textarea id="msgInput" rows="1" placeholder="Ketik pesan… contoh: ACC K2"></textarea>
               <button class="btn primary" id="sendBtn">Kirim <span>→</span></button>
+              <button class="btn danger hidden" type="button" id="stopBtn">■ Stop</button>
             </form>
           </div>
         </div>
@@ -159,7 +156,7 @@
 </div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="demo.js"></script>
-<script src="app.js"></script>
+<script src="demo.js?v=5a17c806bd"></script>
+<script src="app.js?v=5a17c806bd"></script>
 </body>
 </html>

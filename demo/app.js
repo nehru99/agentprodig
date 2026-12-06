@@ -30,7 +30,7 @@ function setTab(t) {
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === t));
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
   if (t === 'output') loadOutput();
-  if (t === 'antrian') { loadStatus(); loadSettings(); }
+  if (t === 'antrian') loadStatus();
   if (t === 'chat') loadChats();
   if (t === 'ide') loadRisetList();
 }
@@ -40,6 +40,7 @@ $$('#nav a').forEach((a) => (a.onclick = () => setTab(a.dataset.tab)));
 let status = { jobs: [] };
 async function loadStatus() {
   status = await api('/api/status');
+  checkVersion(status.version);
   $('#hostName').textContent = status.host;
   $('#settingsInfo').textContent = `Riset otomatis tiap ${status.schedule} WIB · ${status.ideaCount} ide · output: ${status.outputDir}${status.outputOk ? '' : ' ⚠️ drive nggak ketemu'}`;
   $('#ideSub').textContent = `Riset otomatis tiap jam ${status.schedule} WIB, ${status.ideaCount} ide per hari. Pilih satu, tap ACC, sisanya agent yang kerjain.`;
@@ -60,8 +61,8 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
-const ST_LABEL = { queued: 'antre', running: 'jalan…', done: 'selesai', error: 'gagal', warning: 'selesai, ada catatan', pending: 'nunggu', skipped: 'dilewati' };
-const ST_ICON = { done: '✓', running: '', error: '!', pending: '', skipped: '–' };
+const ST_LABEL = { queued: 'antre', running: 'jalan…', done: 'selesai', error: 'gagal', warning: 'selesai, ada catatan', pending: 'nunggu', skipped: 'dilewati', cancelled: 'dibatalin' };
+const ST_ICON = { done: '✓', running: '', error: '!', pending: '', skipped: '–', cancelled: '✕' };
 const ago = (t) => { if (!t) return ''; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'barusan' : m < 60 ? `${m} mnt` : `${Math.floor(m / 60)} jam ${m % 60} mnt`; };
 function jobCard(j) {
   const steps = j.steps || [{ key: 'main', label: j.type === 'riset' ? `Riset ${status.ideaCount || 30} ide (web search + skill)` : 'Proses', status: j.status === 'queued' ? 'pending' : j.status === 'warning' ? 'done' : j.status, log: j.log }];
@@ -80,6 +81,9 @@ function jobCard(j) {
     ${(j.status === 'done' || j.status === 'warning') && j.type !== 'riset' ? `<button class="btn primary sm" data-go="output">Lihat output <span>→</span></button>` : ''}
     ${(j.status === 'done' || j.status === 'warning') && j.type === 'riset' ? `<button class="btn primary sm" data-go="ide">Lihat ide <span>→</span></button>` : ''}
     ${cur ? '' : j.result ? `<details><summary>Catatan agent</summary><div class="md">${md(j.result)}</div></details>` : ''}
+    <div class="job-actions">${['running', 'queued'].includes(j.status)
+      ? `<button class="btn sm danger" data-cancel="${j.id}">${j.cancelled ? 'Lagi dibatalin…' : '✕ Cancel'}</button>`
+      : `<button class="btn sm ghost-danger" data-deljob="${j.id}">🗑 Hapus dari riwayat</button>`}</div>
   </div>`;
 }
 function renderJobs() {
@@ -88,10 +92,20 @@ function renderJobs() {
   $('#queueList').innerHTML = active.length ? active.map(jobCard).join('') : '<div class="card"><b>Antrian kosong.</b><p class="muted" style="margin:6px 0 0">ACC ide di tab Ide, nanti progresnya muncul di sini.</p></div>';
   $('#historyList').innerHTML = hist.length ? hist.slice(0, 15).map(jobCard).join('') : '<p class="muted">Belum ada.</p>';
   $$('#tab-antrian [data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+  $$('#tab-antrian [data-cancel]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Cancel kerjaan ini? Tahap yang lagi jalan langsung dihentikan.')) return;
+    try { await api(`/api/jobs/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Dibatalin'); loadStatus(); } catch (e) { toast(e.message); }
+  }));
+  $$('#tab-antrian [data-deljob]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Hapus dari riwayat? (File output nggak ikut kehapus)')) return;
+    try { await api(`/api/jobs/${b.dataset.deljob}`, { method: 'DELETE' }); loadStatus(); } catch (e) { toast(e.message); }
+  }));
   const n = active.length; $('#qBadge').textContent = n; $('#qBadge').classList.toggle('hidden', !n);
 }
-async function loadSettings() { try { const st = await api('/api/settings'); $('#pixelId').value = st.pixelId || ''; } catch {} }
-$('#settingsForm').onsubmit = async (e) => { e.preventDefault(); const r = await api('/api/settings', { method: 'POST', body: { pixelId: $('#pixelId').value } }); $('#pixelId').value = r.pixelId; toast('Pixel ID disimpan ✅'); };
+$('#clearHistory').onclick = async () => {
+  if (!confirm('Hapus semua riwayat di Antrian? (File output nggak ikut kehapus)')) return;
+  await api('/api/jobs', { method: 'DELETE' }); toast('Riwayat dibersihin'); loadStatus();
+};
 function renderBanner() {
   const run = status.jobs.find((j) => j.status === 'running' || j.status === 'queued');
   const b = $('#runningBanner');
@@ -118,6 +132,11 @@ async function loadRisetList() {
   if (sel.value) loadRiset(sel.value); else renderIdeas();
 }
 $('#dateSel').onchange = (e) => loadRiset(e.target.value);
+$('#delRiset').onclick = async () => {
+  const d = $('#dateSel').value; if (!d) return;
+  if (!confirm(`Hapus hasil riset ${d}?\n\nFolder riset dipindah ke Trash Mac (masih bisa dikembalikan). Produk yang udah di-ACC nggak ikut kehapus.`)) return;
+  try { await api('/api/riset/delete', { method: 'POST', body: { date: d } }); toast('Riset dihapus'); $('#dateSel').value = ''; risetData = null; loadRisetList(); } catch (e) { toast(e.message); }
+};
 async function loadRiset(date) { risetData = await api('/api/riset/' + date); renderIdeas(); }
 
 function renderStats(items) { $('#stats').innerHTML = items.map(([n, l]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join(''); }
@@ -149,8 +168,8 @@ function renderIdeas() {
     const sc = i.skor >= 8 ? '' : i.skor >= 7 ? 'mid' : 'low';
     const a = acc[i.kode];
     const action = a
-      ? `<span class="tag-acc ${a.status}">${{ running: '⏳ lagi dibikin', done: '✅ udah jadi', error: '⚠️ gagal' }[a.status]}</span>
-         ${a.status === 'error' ? `<button class="btn sm primary" data-acc="${i.kode}">Coba lagi</button>` : a.status === 'running' ? `<button class="btn sm" data-go="antrian">Lihat progres</button>` : `<button class="btn sm" data-go="output">Lihat output</button>`}`
+      ? `<span class="tag-acc ${a.status}">${{ running: '⏳ lagi dibikin', done: '✅ udah jadi', error: '⚠️ gagal', cancelled: '✕ dibatalin' }[a.status]}</span>
+         ${['error', 'cancelled'].includes(a.status) ? `<button class="btn sm primary" data-acc="${i.kode}">Coba lagi</button>` : a.status === 'running' ? `<button class="btn sm" data-go="antrian">Lihat progres</button>` : `<button class="btn sm" data-go="output">Lihat output</button>`}`
       : `<button class="btn primary" data-acc="${i.kode}">ACC ide ini <span>→</span></button>`;
     return `<div class="idea ${i.terbaik ? 'best' : ''} ${i.skor_rendah ? 'low' : ''}">
       <div class="h"><span class="kode">${esc(i.kode)}</span><h3>${i.terbaik ? '⭐ ' : ''}${esc(i.nama)}</h3><span class="score ${sc}">${esc(i.skor)}/10</span></div>
@@ -195,7 +214,7 @@ async function loadOutput() {
         <p class="eyebrow">Scalev</p>
         ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link produk', sc.produk_url || sc.dashboard_url)}
           <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, (sc.produk_url || sc.dashboard_url) && 'Produk: ' + (sc.produk_url || sc.dashboard_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
-          <p class="muted small">Pixel: ${esc(sc.pixel || '-')}${sc.catatan ? ' · ' + esc(sc.catatan) : ''}</p>`
+          ${sc.catatan ? `<p class="muted small">${esc(sc.catatan)}</p>` : ''}`
         : running ? `<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
         : `<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
            <button class="btn primary block" data-scalev="${esc(p.path)}">Upload ke Scalev sekarang <span>→</span></button>`}
@@ -208,12 +227,21 @@ async function loadOutput() {
         ${fileBtn('ringkasan', '📄', 'Ringkasan + checklist')}
       </div>
       <details class="allfiles"><summary>Semua file di folder</summary><div class="folders">${treeRows(p.tree)}</div></details>
+      <div class="job-actions">${running ? `<button class="btn sm danger" data-cancel-out="${p.job.id}">✕ Cancel proses</button>` : ''}<button class="btn sm ghost-danger" data-delout="${esc(p.path)}">🗑 Hapus output ini</button></div>
     </div>`;
   }).join('');
   $$('[data-file]', box).forEach((b) => (b.onclick = () => openFile(b.dataset.file)));
   $$('.file', box).forEach((f) => (f.onclick = () => f.dataset.path && openFile(f.dataset.path)));
   $$('[data-copy]', box).forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link ke-copy ✅'); } catch { fallbackCopy(b.dataset.copy); } }));
   $$('[data-go]', box).forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+  $$('[data-cancel-out]', box).forEach((b) => (b.onclick = async () => {
+    if (!confirm('Cancel proses produk ini?')) return;
+    try { await api(`/api/jobs/${b.dataset.cancelOut}/cancel`, { method: 'POST' }); toast('Dibatalin'); loadStatus(); setTimeout(loadOutput, 800); } catch (e) { toast(e.message); }
+  }));
+  $$('[data-delout]', box).forEach((b) => (b.onclick = async () => {
+    if (!confirm('Hapus output ini?\n\nFolder produk dipindah ke Trash Mac (masih bisa dikembalikan). Produk/LP yang udah ada di Scalev NGGAK ikut kehapus, hapus manual di Scalev kalau perlu.')) return;
+    try { await api('/api/output/delete', { method: 'POST', body: { folder: b.dataset.delout } }); toast('Output dihapus'); loadOutput(); loadStatus(); } catch (e) { toast(e.message); }
+  }));
   $$('[data-scalev]', box).forEach((b) => (b.onclick = async () => {
     if (!confirm('Upload LP + checkout ke Scalev sekarang? Pastikan Chrome di Mac nyala & udah login Scalev.')) return;
     try { await api('/api/scalev', { method: 'POST', body: { folder: b.dataset.scalev } }); toast('Masuk antrian'); await loadStatus(); setTab('antrian'); } catch (e) { toast(e.message); }
@@ -268,6 +296,7 @@ async function openChat(id) {
   $('#chatTitle').textContent = chatData.title;
   renderMsgs(); loadChats();
 }
+$('#stopBtn').onclick = async () => { if (chatId) { await api(`/api/chats/${chatId}/cancel`, { method: 'POST' }); toast('Dihentikan'); } };
 $('#chatBack').onclick = () => $('.chat-wrap').classList.remove('in-chat');
 $('#newChat').onclick = async () => { const c = await api('/api/chats', { method: 'POST' }); await openChat(c.id); $('#msgInput').focus(); };
 
@@ -283,7 +312,7 @@ function renderMsgs() {
   box.innerHTML = items.join('') || emptyChat();
   $$('[data-suggest]', box).forEach((b) => (b.onclick = () => { input.value = b.dataset.suggest; input.focus(); }));
   box.scrollTop = box.scrollHeight;
-  $('#sendBtn').disabled = !!live;
+  $('#sendBtn').classList.toggle('hidden', !!live); $('#stopBtn').classList.toggle('hidden', !live);
 }
 const input = $('#msgInput');
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; });
@@ -305,6 +334,7 @@ function connectEvents() {
   const es = new EventSource('/api/events');
   es.onmessage = (m) => {
     const ev = JSON.parse(m.data);
+    if (ev.kind === 'hello') { checkVersion(ev.version); return; }
     if (ev.kind === 'job') {
       const i = status.jobs.findIndex((j) => j.id === ev.job.id);
       i >= 0 ? (status.jobs[i] = ev.job) : status.jobs.unshift(ev.job);
@@ -339,6 +369,7 @@ async function boot() {
   $('#app').classList.remove('hidden');
   connectEvents();
   setTab(currentTab);
+  pollVersion();
 }
 // ---------- install app banner ----------
 const ua = navigator.userAgent;
@@ -379,6 +410,34 @@ $('#installX').onclick = () => { localStorage.vo_install_x = Date.now() + 3 * 86
 // iOS & HTTP lokal nggak punya prompt otomatis -> tampilkan banner manual
 setTimeout(() => { if (!deferredPrompt && !$('#app').classList.contains('hidden')) showInstallBar(); }, 2500);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    setInterval(() => reg.update().catch(() => {}), 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+// ---------- auto update ke versi terbaru ----------
+// Tiap server di-restart habis update, versinya ganti. Web/PWA yang kebuka langsung reload sendiri.
+let appVersion = null, updating = false;
+function checkVersion(v) {
+  if (!v) return;
+  if (!appVersion) { appVersion = v; return; }
+  if (v === appVersion || updating) return;
+  updating = true;
+  const busyTyping = document.activeElement && document.activeElement.id === 'msgInput' && document.activeElement.value.trim();
+  toast('Ada versi baru, update otomatis…');
+  const go = async () => {
+    try { navigator.serviceWorker && navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage('clear'); } catch {}
+    try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch {}
+    try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.update())); } catch {}
+    location.reload();
+  };
+  if (busyTyping) { // jangan buang ketikan chat: tunggu dikirim / dikosongin
+    const t = setInterval(() => { if (!$('#msgInput').value.trim()) { clearInterval(t); go(); } }, 1500);
+  } else setTimeout(go, 1200);
+}
+async function pollVersion() { try { const r = await fetch('/api/version', { cache: 'no-store' }); if (r.ok) checkVersion((await r.json()).version); } catch {} }
+setInterval(pollVersion, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollVersion(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').classList.contains('hidden')) { loadStatus(); setTab(currentTab); } });
 boot();

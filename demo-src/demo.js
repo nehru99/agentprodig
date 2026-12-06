@@ -88,13 +88,22 @@ const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin land
       jobs.unshift(job); emit({ kind: 'job', job });
       const fake = { produk: 'Write 1-Produk/produk.html', lp: 'Write 2-Landing Page/landing-page.html', scalev: 'chrome:navigate app.scalev.id', iklan: 'Write 3-Konten Iklan/Creative Iklan.md', gpt: 'Write 4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: 'Write RINGKASAN.md' };
       job.steps.forEach((st, i) => {
-        setTimeout(() => { st.status = 'running'; st.started = new Date().toISOString(); st.log = ['🔧 ' + fake[st.key]]; job.current = st.key; emit({ kind: 'job', job }); }, i * 2200);
-        setTimeout(() => { st.status = 'done'; emit({ kind: 'job', job }); }, i * 2200 + 2000);
+        setTimeout(() => { if (job.status === 'cancelled') return; st.status = 'running'; st.started = new Date().toISOString(); st.log = ['🔧 ' + fake[st.key]]; job.current = st.key; emit({ kind: 'job', job }); }, i * 2200);
+        setTimeout(() => { if (job.status === 'cancelled') return; st.status = 'done'; emit({ kind: 'job', job }); }, i * 2200 + 2000);
       });
-      setTimeout(() => { acc[body.kode].status = 'done'; job.status = 'done'; job.result = 'Mode demo: di versi asli semua tahap beneran dikerjain Claude di Mac.'; emit({ kind: 'job', job }); }, STEP_LABELS.length * 2200 + 200);
+      setTimeout(() => { if (job.status === 'cancelled') { acc[body.kode].status = 'cancelled'; return; } acc[body.kode].status = 'done'; job.status = 'done'; job.result = 'Mode demo: di versi asli semua tahap beneran dikerjain Claude di Mac.'; emit({ kind: 'job', job }); }, STEP_LABELS.length * 2200 + 200);
       return ok(acc[body.kode]);
     }
-    if (path === '/api/settings') return ok({ pixelId: '', schedule: '10:00', ideaCount: 30 });
+    if (path === '/api/version') return realFetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (/^\/api\/jobs\/[^/]+\/cancel$/.test(path)) {
+      const j = jobs.find((x) => x.id === path.split('/')[3]);
+      if (j) { j.status = 'cancelled'; (j.steps || []).forEach((st) => { if (st.status !== 'done') st.status = 'cancelled'; }); emit({ kind: 'job', job: j }); }
+      return ok({ ok: true });
+    }
+    if (/^\/api\/jobs\/[^/]+$/.test(path) && method === 'DELETE') { jobs = jobs.filter((x) => x.id !== path.split('/')[3]); return ok({ ok: true }); }
+    if (path === '/api/jobs' && method === 'DELETE') { jobs = jobs.filter((x) => ['running', 'queued'].includes(x.status)); return ok({ ok: true }); }
+    if (path === '/api/output/delete' || path === '/api/riset/delete') { alert('Mode demo: di versi asli folder dipindah ke Trash Mac.'); return ok({ ok: true }); }
+    if (/\/api\/chats\/[^/]+\/cancel$/.test(path)) return ok({ ok: true });
     if (path === '/api/scalev') { alert('Mode demo: di versi asli ini buka Chrome di Mac dan upload LP + checkout ke Scalev.'); return ok({}); }
     if (path === '/api/output') return ok([{
       name: produk[0].name, path: PROD, mtime: Date.now(), idea: ideas[0],

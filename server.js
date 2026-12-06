@@ -43,10 +43,24 @@ app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json
 
 // ---------- SSE ----------
 const clients = new Set();
+// Versi app = hash isi public/ + lib/ waktu server start. Berubah tiap ada update & restart,
+// jadi web/PWA yang lagi kebuka bisa tahu dan reload sendiri ke versi terbaru.
+const APP_VERSION = (() => {
+  const h = crypto.createHash('sha1');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
+    const f = path.join(d, e.name);
+    e.isDirectory() ? walk(f) : h.update(e.name).update(fs.readFileSync(f));
+  });
+  ['public', 'lib'].forEach((d) => walk(path.join(__dirname, d)));
+  h.update(fs.readFileSync(__filename));
+  return h.digest('hex').slice(0, 10);
+})();
+app.get('/api/version', (req, res) => res.json({ version: APP_VERSION }));
 app.get('/api/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
   res.write('retry: 3000\n\n');
+  res.write(`data: ${JSON.stringify({ kind: 'hello', version: APP_VERSION })}\n\n`);
   clients.add(res);
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
   req.on('close', () => { clearInterval(ping); clients.delete(res); });
@@ -71,9 +85,11 @@ const publicJob = (j) => ({
   ...j, prompt: undefined, log: (j.log || []).slice(-40),
   steps: j.steps && j.steps.map(({ prompt, ...st }) => ({ ...st, log: (st.log || []).slice(-8) })),
 });
+const children = new Map(); // job.id -> child process yang lagi jalan
 async function runOne(job, prompt, { sessionId, chrome, step } = {}) {
   return claude.run({
     prompt, sessionId, chrome,
+    onSpawn: (c) => children.set(job.id, c),
     onEvent: (e) => {
       if (e.type === 'tool') {
         const line = `🔧 ${e.name.replace('mcp__claude-in-chrome__', 'chrome:')} ${e.input}`;
@@ -100,7 +116,9 @@ async function pump() {
   } catch (e) {
     job.status = 'error'; job.result = String(e);
   }
-  if (job.accKey) state.acc[job.accKey] = { ...state.acc[job.accKey], status: job.status === 'error' ? 'error' : 'done' };
+  children.delete(job.id);
+  if (job.cancelled) job.status = 'cancelled';
+  if (job.accKey) state.acc[job.accKey] = { ...state.acc[job.accKey], status: ['error', 'cancelled'].includes(job.status) ? job.status : 'done' };
   job.finished = new Date().toISOString();
   saveState();
   broadcast({ kind: 'job', job: publicJob(job) });
@@ -114,6 +132,7 @@ async function runSteps(job) {
   let sessionId = null, cost = 0, failedCritical = false;
   for (const step of job.steps) {
     if (step.status === 'done') continue;
+    if (job.cancelled) { step.status = 'cancelled'; continue; }
     if (failedCritical) { step.status = 'skipped'; continue; }
     step.status = 'running'; step.started = new Date().toISOString(); job.current = step.key;
     saveState(); broadcast({ kind: 'job', job: publicJob(job) });
@@ -121,7 +140,8 @@ async function runSteps(job) {
     if (!step.fresh) sessionId = r.sessionId || sessionId;
     cost += r.cost || 0;
     step.result = r.text; step.finished = new Date().toISOString();
-    step.status = r.isError ? 'error' : 'done';
+    step.status = job.cancelled ? 'cancelled' : r.isError ? 'error' : 'done';
+    if (job.cancelled) { saveState(); continue; }
     if (step.key === 'produk' && !r.isError) await makePdfs(path.join(job.folderAbs, '1-Produk'));
     if (step.key === 'scalev') {
       const sc = readJSON(path.join(job.folderAbs, 'scalev.json'));
@@ -185,7 +205,7 @@ app.get('/api/status', (req, res) => {
   res.json({
     today: today(), schedule: config.scheduleTime, timezone: config.timezone, ideaCount: config.ideaCount,
     outputDir: config.outputDir, outputOk: fs.existsSync(config.outputDir),
-    busy, queue: queue.length, host: os.hostname(),
+    busy, queue: queue.length, host: os.hostname(), version: APP_VERSION,
     jobs: state.jobs.slice(-30).reverse().map(publicJob),
   });
 });
@@ -218,7 +238,7 @@ app.post('/api/acc', (req, res) => {
   if (!idea) return res.status(404).json({ error: 'Ide nggak ketemu' });
   if (!outputReady()) return res.status(503).json({ error: 'Drive output belum ke-mount' });
   const key = `${date}:${kode}`;
-  if (state.acc[key] && state.acc[key].status !== 'error') return res.json({ already: true, ...state.acc[key] });
+  if (state.acc[key] && !['error', 'cancelled'].includes(state.acc[key].status)) return res.json({ already: true, ...state.acc[key] });
   const name = safeName(idea.nama);
   const folder = path.join(config.PRODUK_DIR, name);
   for (const sub of ['1-Produk/Order Bump', '2-Landing Page', '3-Konten Iklan', '4-Prompt Custom GPT']) fs.mkdirSync(path.join(folder, sub), { recursive: true });
@@ -235,18 +255,80 @@ app.post('/api/scalev', (req, res) => {
   const folder = insideOutput(String(req.body.folder || ''));
   if (!folder || !fs.existsSync(path.join(folder, '2-Landing Page'))) return res.status(404).json({ error: 'Folder produk nggak ketemu' });
   if (state.jobs.some((j) => j.folderAbs === folder && (j.status === 'running' || j.status === 'queued'))) return res.status(409).json({ error: 'Produk ini masih diproses' });
-  const pixel = config.pixelId ? `Pixel/Dataset ID Meta: ${config.pixelId}` : 'Pixel/Dataset ID belum diisi Nehru: lewati pemasangan pixel, catat di scalev.json.';
-  const steps = [{ key: 'scalev', label: 'Upload ke Scalev (LP + checkout)', chrome: true, fresh: true, prompt: scalevPrompt(folder, pixel), status: 'pending', log: [] }];
+  const steps = [{ key: 'scalev', label: 'Upload ke Scalev (produk + checkout + LP)', chrome: true, fresh: true, prompt: scalevPrompt(folder), status: 'pending', log: [] }];
   const job = addJob({ type: 'scalev', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
   res.json(publicJob(job));
 });
 
-// Pengaturan dari HP (Pixel ID)
-app.get('/api/settings', (req, res) => res.json({ pixelId: config.pixelId || '', schedule: config.scheduleTime, ideaCount: config.ideaCount }));
-app.post('/api/settings', (req, res) => {
-  const pixelId = String(req.body.pixelId || '').replace(/[^0-9]/g, '').slice(0, 20);
-  config.save({ pixelId });
-  res.json({ ok: true, pixelId });
+// ---------- cancel & hapus ----------
+// Hapus = pindah ke Trash macOS (masih bisa dikembalikan), bukan rm permanen.
+function moveToTrash(abs) {
+  return new Promise((resolve) => {
+    const script = `tell application "Finder" to delete (POSIX file "${abs.replace(/"/g, '\\"')}" as alias)`;
+    execFile('osascript', ['-e', script], { timeout: 30000 }, (err) => {
+      if (!err) return resolve(true);
+      // fallback: pindah ke folder _Terhapus di drive output
+      try {
+        const bin = path.join(config.outputDir, '_Terhapus');
+        fs.mkdirSync(bin, { recursive: true });
+        fs.renameSync(abs, path.join(bin, `${Date.now()}-${path.basename(abs)}`));
+        resolve(true);
+      } catch { resolve(false); }
+    });
+  });
+}
+function cancelJob(job) {
+  job.cancelled = true;
+  const qi = queue.indexOf(job);
+  if (qi >= 0) { // belum jalan: langsung keluarin dari antrian
+    queue.splice(qi, 1);
+    job.status = 'cancelled'; job.finished = new Date().toISOString();
+    (job.steps || []).forEach((st) => { if (st.status === 'pending') st.status = 'cancelled'; });
+    if (job.accKey) state.acc[job.accKey] = { ...state.acc[job.accKey], status: 'cancelled' };
+    saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+    return;
+  }
+  const c = children.get(job.id);
+  if (c) { c.killTree('SIGTERM'); setTimeout(() => c.killTree('SIGKILL'), 5000); }
+  broadcast({ kind: 'job', job: publicJob(job) });
+}
+app.post('/api/jobs/:id/cancel', (req, res) => {
+  const job = state.jobs.find((j) => j.id === req.params.id);
+  if (!job || !['running', 'queued'].includes(job.status)) return res.status(404).json({ error: 'Job nggak lagi jalan' });
+  cancelJob(job);
+  res.json({ ok: true });
+});
+app.delete('/api/jobs/:id', (req, res) => {
+  const job = state.jobs.find((j) => j.id === req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job nggak ketemu' });
+  if (['running', 'queued'].includes(job.status)) return res.status(409).json({ error: 'Cancel dulu sebelum dihapus' });
+  state.jobs = state.jobs.filter((j) => j !== job); saveState();
+  res.json({ ok: true });
+});
+app.delete('/api/jobs', (req, res) => { // bersihin semua riwayat
+  state.jobs = state.jobs.filter((j) => ['running', 'queued'].includes(j.status)); saveState();
+  res.json({ ok: true });
+});
+// Hapus output produk (folder ke Trash). Produk/LP di Scalev nggak ikut kehapus.
+app.post('/api/output/delete', async (req, res) => {
+  const folder = insideOutput(String(req.body.folder || ''));
+  if (!folder || path.dirname(folder) !== path.resolve(config.PRODUK_DIR) || !fs.existsSync(folder)) return res.status(404).json({ error: 'Folder nggak ketemu' });
+  const active = state.jobs.find((j) => j.folderAbs === folder && ['running', 'queued'].includes(j.status));
+  if (active) cancelJob(active);
+  if (!(await moveToTrash(folder))) return res.status(500).json({ error: 'Gagal hapus folder' });
+  for (const [k, v] of Object.entries(state.acc)) if (v.folder === path.relative(config.outputDir, folder)) delete state.acc[k];
+  saveState();
+  res.json({ ok: true });
+});
+// Hapus hasil riset 1 hari (folder ke Trash)
+app.post('/api/riset/delete', async (req, res) => {
+  const d = String(req.body.date || '');
+  const dir = path.join(config.RISET_DIR, d);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !fs.existsSync(dir)) return res.status(404).json({ error: 'Riset nggak ketemu' });
+  const active = state.jobs.find((j) => j.type === 'riset' && j.date === d && ['running', 'queued'].includes(j.status));
+  if (active) cancelJob(active);
+  if (!(await moveToTrash(dir))) return res.status(500).json({ error: 'Gagal hapus' });
+  res.json({ ok: true });
 });
 
 // Output: ringkasan per produk (link Scalev + file penting)
@@ -330,6 +412,12 @@ app.get('/api/chats/:id', (req, res) => { const c = readJSON(chatFile(req.params
 app.delete('/api/chats/:id', (req, res) => { try { fs.unlinkSync(chatFile(req.params.id)); } catch {} res.json({ ok: true }); });
 
 const chatBusy = new Set();
+const chatChildren = new Map();
+app.post('/api/chats/:id/cancel', (req, res) => {
+  const c = chatChildren.get(req.params.id);
+  if (c) c.killTree('SIGTERM');
+  res.json({ ok: !!c });
+});
 app.post('/api/chats/:id/message', async (req, res) => {
   const id = req.params.id;
   const c = readJSON(chatFile(id));
@@ -346,6 +434,7 @@ app.post('/api/chats/:id/message', async (req, res) => {
   const tools = [];
   const r = await claude.run({
     prompt: text, sessionId: c.sessionId, extraSystem: chatGuard(),
+    onSpawn: (child) => chatChildren.set(id, child),
     onEvent: (e) => {
       if (e.type === 'delta') broadcast({ kind: 'chat', id, delta: e.text });
       if (e.type === 'text') broadcast({ kind: 'chat', id, blockEnd: true });
@@ -354,7 +443,9 @@ app.post('/api/chats/:id/message', async (req, res) => {
   });
   const fresh = readJSON(chatFile(id)) || c;
   fresh.sessionId = r.sessionId || fresh.sessionId;
-  fresh.messages.push({ role: 'assistant', text: r.text, tools, cost: r.cost, error: r.isError, ts: new Date().toISOString() });
+  const stopped = chatChildren.get(id) && chatChildren.get(id).stopped;
+  chatChildren.delete(id);
+  fresh.messages.push({ role: 'assistant', text: stopped ? (r.text && !r.isError ? r.text + '\n\n_(dihentikan)_' : '_(Dihentikan)_') : r.text, tools, cost: r.cost, error: r.isError && !stopped, ts: new Date().toISOString() });
   fresh.busy = false; fresh.updated = new Date().toISOString();
   fs.writeFileSync(chatFile(id), JSON.stringify(fresh, null, 2));
   chatBusy.delete(id);
@@ -362,7 +453,8 @@ app.post('/api/chats/:id/message', async (req, res) => {
 });
 
 // ---------- static ----------
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+// no-cache: browser/PWA selalu cek versi terbaru ke server (tetap pakai ETag, jadi ringan)
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 app.listen(config.port, '0.0.0.0', () => {
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
