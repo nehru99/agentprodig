@@ -108,7 +108,7 @@ const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin land
     if (path === '/api/output') return ok([{
       name: produk[0].name, path: PROD, mtime: Date.now(), idea: ideas[0],
       produk: { nama: ideas[0].nama, harga: 99000, harga_coret: 149000, tipe: 'printable', order_bump: { nama: 'Stiker Reward Anak', harga: 24000 } },
-      scalev: { status: 'ok', lp_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href, checkout_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href + '#order', produk_url: new URL(window.VO_FILE_URL(PROD + '/1-Produk/Planner Libur Sekolah Anak.html'), location.href).href, dashboard_url: '', pixel: 'terpasang', catatan: 'CONTOH DEMO: di versi asli ini link LP Scalev beneran' },
+      scalev: { status: 'ok', lp_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href, checkout_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href + '#order', produk_url: new URL(window.VO_FILE_URL(PROD + '/1-Produk/Planner Libur Sekolah Anak.html'), location.href).href, dashboard_url: '', pixel: 'terpasang', catatan: '⚠️ INI DEMO: link di atas cuma file contoh di GitHub. Di app asli (di Mac kamu) link-nya dari toko Scalev kamu (…myscalev.com), dibikin agent lewat Chrome.' },
       files: {
         produk: PROD + '/1-Produk/Planner Libur Sekolah Anak.html', lp: PROD + '/2-Landing Page/landing-page.html',
         iklan: PROD + '/3-Konten Iklan/Creative Iklan Planner Libur Sekolah Anak.md', gpt: PROD + '/4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: PROD + '/RINGKASAN.md',

@@ -214,7 +214,7 @@ async function loadOutput() {
         <p class="eyebrow">Scalev</p>
         ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link produk', sc.produk_url || sc.dashboard_url)}
           <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, (sc.produk_url || sc.dashboard_url) && 'Produk: ' + (sc.produk_url || sc.dashboard_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
-          ${sc.catatan ? `<p class="muted small">${esc(sc.catatan)}</p>` : ''}`
+          ${sc.catatan ? `<p class="${window.VO_DEMO ? 'demo-warn' : 'muted small'}">${esc(sc.catatan)}</p>` : ''}`
         : running ? `<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
         : `<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
            <button class="btn primary block" data-scalev="${esc(p.path)}">Upload ke Scalev sekarang <span>→</span></button>`}
