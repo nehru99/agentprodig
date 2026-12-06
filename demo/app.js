@@ -24,13 +24,13 @@ $('#loginForm').onsubmit = async (e) => {
 };
 
 // ---------- tabs ----------
-let currentTab = localStorage.vo_tab || 'ide';
+let currentTab = ['ide', 'antrian', 'output', 'chat'].includes(localStorage.vo_tab) ? localStorage.vo_tab : 'ide';
 function setTab(t) {
   currentTab = t; localStorage.vo_tab = t;
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === t));
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
-  if (t === 'produk') loadProduk();
-  if (t === 'jobs') loadStatus();
+  if (t === 'output') loadOutput();
+  if (t === 'antrian') { loadStatus(); loadSettings(); }
   if (t === 'chat') loadChats();
   if (t === 'ide') loadRisetList();
 }
@@ -41,7 +41,7 @@ let status = { jobs: [] };
 async function loadStatus() {
   status = await api('/api/status');
   $('#hostName').textContent = status.host;
-  $('#statusSub').textContent = `Riset otomatis tiap ${status.schedule} WIB · ${status.ideaCount} ide · output: ${status.outputDir}${status.outputOk ? '' : ' ⚠️ drive nggak ketemu'}`;
+  $('#settingsInfo').textContent = `Riset otomatis tiap ${status.schedule} WIB · ${status.ideaCount} ide · output: ${status.outputDir}${status.outputOk ? '' : ' ⚠️ drive nggak ketemu'}`;
   $('#ideSub').textContent = `Riset otomatis tiap jam ${status.schedule} WIB, ${status.ideaCount} ide per hari. Pilih satu, tap ACC, sisanya agent yang kerjain.`;
   $('#sideFoot').innerHTML = `Jadwal riset <b class="hl">${status.schedule} WIB</b><br>${status.outputOk ? 'Drive Data terhubung' : '⚠️ Drive Data nggak ketemu'}`;
   renderJobs(); renderBanner();
@@ -60,15 +60,38 @@ function tickCountdown() {
 }
 setInterval(tickCountdown, 1000);
 
-function renderJobs() {
-  $('#jobList').innerHTML = status.jobs.length ? status.jobs.map((j) => `
-    <div class="job ${j.status}" id="job-${j.id}">
-      <div class="h"><b>${esc(j.title)}</b><span class="st ${j.status}">${{ queued: 'antre', running: 'jalan…', done: 'selesai', error: 'gagal' }[j.status]}</span></div>
-      <small class="muted">${new Date(j.created).toLocaleString('id-ID')}${j.source ? ' · ' + esc(j.source) : ''}${j.cost ? ' · $' + j.cost.toFixed(2) : ''}</small>
-      ${j.log && j.log.length ? `<div class="joblog">${esc(j.log.join('\n'))}</div>` : ''}
-      ${j.result ? `<details><summary>Hasil</summary><div class="md">${md(j.result)}</div></details>` : ''}
-    </div>`).join('') : '<p class="muted">Belum ada job.</p>';
+const ST_LABEL = { queued: 'antre', running: 'jalan…', done: 'selesai', error: 'gagal', warning: 'selesai, ada catatan', pending: 'nunggu', skipped: 'dilewati' };
+const ST_ICON = { done: '✓', running: '', error: '!', pending: '', skipped: '–' };
+const ago = (t) => { if (!t) return ''; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'barusan' : m < 60 ? `${m} mnt` : `${Math.floor(m / 60)} jam ${m % 60} mnt`; };
+function jobCard(j) {
+  const steps = j.steps || [{ key: 'main', label: j.type === 'riset' ? `Riset ${status.ideaCount || 30} ide (web search + skill)` : 'Proses', status: j.status === 'queued' ? 'pending' : j.status === 'warning' ? 'done' : j.status, log: j.log }];
+  const doneN = steps.filter((x) => x.status === 'done').length;
+  const pct = Math.round((doneN / steps.length) * 100);
+  const cur = steps.find((x) => x.status === 'running');
+  return `<div class="job ${j.status}">
+    <div class="h"><b>${esc(j.title)}</b><span class="st ${j.status}">${ST_LABEL[j.status] || j.status}</span></div>
+    <small class="muted">${j.status === 'running' ? 'jalan ' + ago(j.started) : new Date(j.created).toLocaleString('id-ID')}${j.cost ? ' · $' + j.cost.toFixed(2) : ''}</small>
+    <div class="bar"><i style="width:${j.status === 'done' || j.status === 'warning' ? 100 : pct}%"></i></div>
+    <ol class="stepper">${steps.map((x, i) => `<li class="${x.status}">
+      <span class="dotc">${x.status === 'running' ? '<span class="spin"></span>' : ST_ICON[x.status] || i + 1}</span>
+      <div><b>${esc(x.label)}</b>${x.status === 'running' ? ` <small class="hl">· lagi dikerjain ${ago(x.started)}</small>` : x.status === 'error' ? ` <small class="err-t">· gagal</small>` : ''}
+      ${x.note ? `<p class="muted note">${esc(x.note)}</p>` : ''}
+      ${x.status === 'running' && x.log && x.log.length ? `<div class="joblog">${esc(x.log.slice(-4).join('\n'))}</div>` : ''}</div></li>`).join('')}</ol>
+    ${(j.status === 'done' || j.status === 'warning') && j.type !== 'riset' ? `<button class="btn primary sm" data-go="output">Lihat output <span>→</span></button>` : ''}
+    ${(j.status === 'done' || j.status === 'warning') && j.type === 'riset' ? `<button class="btn primary sm" data-go="ide">Lihat ide <span>→</span></button>` : ''}
+    ${cur ? '' : j.result ? `<details><summary>Catatan agent</summary><div class="md">${md(j.result)}</div></details>` : ''}
+  </div>`;
 }
+function renderJobs() {
+  const active = status.jobs.filter((j) => j.status === 'running' || j.status === 'queued').reverse();
+  const hist = status.jobs.filter((j) => !(j.status === 'running' || j.status === 'queued'));
+  $('#queueList').innerHTML = active.length ? active.map(jobCard).join('') : '<div class="card"><b>Antrian kosong.</b><p class="muted" style="margin:6px 0 0">ACC ide di tab Ide, nanti progresnya muncul di sini.</p></div>';
+  $('#historyList').innerHTML = hist.length ? hist.slice(0, 15).map(jobCard).join('') : '<p class="muted">Belum ada.</p>';
+  $$('#tab-antrian [data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+  const n = active.length; $('#qBadge').textContent = n; $('#qBadge').classList.toggle('hidden', !n);
+}
+async function loadSettings() { try { const st = await api('/api/settings'); $('#pixelId').value = st.pixelId || ''; } catch {} }
+$('#settingsForm').onsubmit = async (e) => { e.preventDefault(); const r = await api('/api/settings', { method: 'POST', body: { pixelId: $('#pixelId').value } }); $('#pixelId').value = r.pixelId; toast('Pixel ID disimpan ✅'); };
 function renderBanner() {
   const run = status.jobs.find((j) => j.status === 'running' || j.status === 'queued');
   const b = $('#runningBanner');
@@ -127,7 +150,7 @@ function renderIdeas() {
     const a = acc[i.kode];
     const action = a
       ? `<span class="tag-acc ${a.status}">${{ running: '⏳ lagi dibikin', done: '✅ udah jadi', error: '⚠️ gagal' }[a.status]}</span>
-         ${a.status === 'error' ? `<button class="btn sm primary" data-acc="${i.kode}">Coba lagi</button>` : `<button class="btn sm" data-go="produk">Lihat folder</button>`}`
+         ${a.status === 'error' ? `<button class="btn sm primary" data-acc="${i.kode}">Coba lagi</button>` : a.status === 'running' ? `<button class="btn sm" data-go="antrian">Lihat progres</button>` : `<button class="btn sm" data-go="output">Lihat output</button>`}`
       : `<button class="btn primary" data-acc="${i.kode}">ACC ide ini <span>→</span></button>`;
     return `<div class="idea ${i.terbaik ? 'best' : ''} ${i.skor_rendah ? 'low' : ''}">
       <div class="h"><span class="kode">${esc(i.kode)}</span><h3>${i.terbaik ? '⭐ ' : ''}${esc(i.nama)}</h3><span class="score ${sc}">${esc(i.skor)}/10</span></div>
@@ -147,34 +170,54 @@ function renderIdeas() {
 }
 async function doAcc(kode) {
   const i = risetData.data.ideas.find((x) => x.kode === kode);
-  if (!confirm(`ACC ${kode} — ${i.nama}?\n\nAgent bakal bikin: produk + order bump, landing page Scalev, konten iklan (brief + batch 1&2), dan prompt Custom GPT. Prosesnya 15–40 menit.`)) return;
-  try { await api('/api/acc', { method: 'POST', body: { date: risetData.date, kode } }); toast(`ACC ${kode} dimulai`); loadRiset(risetData.date); loadStatus(); }
+  if (!confirm(`ACC ${kode} — ${i.nama}?\n\nAgent bakal: bikin produk + order bump → landing page → upload ke Scalev (LP + checkout) lewat Chrome di Mac → konten iklan → prompt Custom GPT. Prosesnya 20–60 menit, pantau di menu Antrian.`)) return;
+  try { await api('/api/acc', { method: 'POST', body: { date: risetData.date, kode } }); toast(`ACC ${kode} masuk antrian`); await loadStatus(); setTab('antrian'); }
   catch (e) { toast(e.message); }
 }
 
-// ---------- produk ----------
-const FOLDER_ICON = { '1-Produk': '📘', '2-Landing Page': '🌐', '3-Konten Iklan': '🎬', '4-Prompt Custom GPT': '🤖' };
-const FOLDER_LBL = { '1-Produk': 'Aset 1', '2-Landing Page': 'Aset 2', '3-Konten Iklan': 'Aset 3', '4-Prompt Custom GPT': 'Aset 4' };
-async function loadProduk() {
-  const list = await api('/api/produk');
-  const box = $('#produkList');
-  if (!list.length) { box.innerHTML = '<div class="card"><b>Belum ada produk.</b><p class="muted" style="margin:6px 0 0">ACC ide dulu di tab Ide, nanti foldernya muncul di sini.</p></div>'; return; }
-  const open = new Set(JSON.parse(localStorage.vo_open || '[]'));
+// ---------- output ----------
+const linkRow = (icon, label, url) => url
+  ? `<div class="lrow"><span>${icon}</span><div class="lt"><b>${label}</b><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url.replace(/^https?:\/\//, ''))}</a></div><button class="btn sm" data-copy="${esc(url)}">Copy</button><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buka</a></div>`
+  : `<div class="lrow off"><span>${icon}</span><div class="lt"><b>${label}</b><small class="muted">belum ada</small></div></div>`;
+async function loadOutput() {
+  const list = await api('/api/output');
+  const box = $('#outputList');
+  if (!list.length) { box.innerHTML = '<div class="card"><b>Belum ada output.</b><p class="muted" style="margin:6px 0 0">ACC ide dulu di tab Ide, hasilnya muncul di sini.</p></div>'; return; }
   box.innerHTML = list.map((p) => {
-    const rootFiles = p.tree.filter((f) => !f.dir);
-    const dirs = p.tree.filter((f) => f.dir);
-    const st = p.status === 'running' ? '<span class="tag-acc running">⏳ lagi dibikin</span>' : p.status === 'error' ? '<span class="tag-acc error">⚠️ gagal</span>' : '';
-    return `<details class="produk" data-p="${esc(p.path)}" ${open.has(p.path) ? 'open' : ''}>
-      <summary><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? `${esc(p.idea.kode)} · <span class="hl">${rp(p.idea.harga)}</span> · ${esc(p.idea.format || '')}` : ''}</small></div>${st}<span class="chev">›</span></summary>
-      <div class="folders">
-        ${rootFiles.length ? `<div class="folder"><h4>Mulai di sini<b>📄 Ringkasan</b></h4>${rootFiles.map(fileRow).join('')}</div>` : ''}
-        ${dirs.map((d) => `<div class="folder"><h4>${FOLDER_LBL[d.name] || 'Folder'}<b>${FOLDER_ICON[d.name] || '📁'} ${esc(d.name.replace(/^\d-/, ''))}</b></h4>${treeRows(d.children) || '<small class="muted">masih dibikin…</small>'}</div>`).join('')}
-      </div></details>`;
+    const sc = p.scalev || {};
+    const running = p.job && (p.job.status === 'running' || p.job.status === 'queued');
+    const price = (p.produk && p.produk.harga) || (p.idea && p.idea.harga);
+    const fileBtn = (k, icon, label) => p.files[k] ? `<button class="olink" data-file="${esc(p.files[k])}"><span>${icon}</span><b>${label}</b><small>${esc(p.files[k].split('/').pop())}</small></button>` : `<div class="olink off"><span>${icon}</span><b>${label}</b><small>${running ? 'lagi dibikin…' : 'belum ada'}</small></div>`;
+    const scBadge = sc.lp_url ? `<span class="tag-acc done">LP live</span>` : running ? `<span class="tag-acc running">⏳ diproses</span>` : `<span class="tag-acc error">Belum di Scalev</span>`;
+    return `<div class="out">
+      <div class="out-h"><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? esc(p.idea.kode) + ' · ' : ''}<span class="hl">${price ? rp(price) : ''}</span>${p.produk && p.produk.order_bump ? ` · bump ${rp(p.produk.order_bump.harga)}` : ''}</small></div>${scBadge}</div>
+      <div class="scalev">
+        <p class="eyebrow">Scalev</p>
+        ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link produk', sc.produk_url || sc.dashboard_url)}
+          <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, (sc.produk_url || sc.dashboard_url) && 'Produk: ' + (sc.produk_url || sc.dashboard_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
+          <p class="muted small">Pixel: ${esc(sc.pixel || '-')}${sc.catatan ? ' · ' + esc(sc.catatan) : ''}</p>`
+        : running ? `<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
+        : `<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
+           <button class="btn primary block" data-scalev="${esc(p.path)}">Upload ke Scalev sekarang <span>→</span></button>`}
+      </div>
+      <div class="olinks">
+        ${fileBtn('produk', '📕', 'File produk')}
+        ${fileBtn('lp', '🌐', 'File landing page')}
+        ${fileBtn('iklan', '🎬', 'Konten iklan')}
+        ${fileBtn('gpt', '🤖', 'Prompt Custom GPT')}
+        ${fileBtn('ringkasan', '📄', 'Ringkasan + checklist')}
+      </div>
+      <details class="allfiles"><summary>Semua file di folder</summary><div class="folders">${treeRows(p.tree)}</div></details>
+    </div>`;
   }).join('');
-  $$('.produk', box).forEach((d) => d.addEventListener('toggle', () => {
-    const s = new Set(JSON.parse(localStorage.vo_open || '[]')); d.open ? s.add(d.dataset.p) : s.delete(d.dataset.p); localStorage.vo_open = JSON.stringify([...s]);
+  $$('[data-file]', box).forEach((b) => (b.onclick = () => openFile(b.dataset.file)));
+  $$('.file', box).forEach((f) => (f.onclick = () => f.dataset.path && openFile(f.dataset.path)));
+  $$('[data-copy]', box).forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link ke-copy ✅'); } catch { fallbackCopy(b.dataset.copy); } }));
+  $$('[data-go]', box).forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+  $$('[data-scalev]', box).forEach((b) => (b.onclick = async () => {
+    if (!confirm('Upload LP + checkout ke Scalev sekarang? Pastikan Chrome di Mac nyala & udah login Scalev.')) return;
+    try { await api('/api/scalev', { method: 'POST', body: { folder: b.dataset.scalev } }); toast('Masuk antrian'); await loadStatus(); setTab('antrian'); } catch (e) { toast(e.message); }
   }));
-  $$('.file', box).forEach((f) => (f.onclick = () => openFile(f.dataset.path)));
 }
 const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const ficon = (n) => (/\.html?$/i.test(n) ? '🌐' : /\.md$/i.test(n) ? '📝' : /\.pdf$/i.test(n) ? '📕' : /\.(png|jpe?g|webp|gif)$/i.test(n) ? '🖼️' : /\.json$/i.test(n) ? '🧾' : '📄');
@@ -266,13 +309,18 @@ function connectEvents() {
       const i = status.jobs.findIndex((j) => j.id === ev.job.id);
       i >= 0 ? (status.jobs[i] = ev.job) : status.jobs.unshift(ev.job);
       renderJobs(); renderBanner();
-      if (ev.job.status === 'done' || ev.job.status === 'error') {
-        toast(`${ev.job.title}: ${ev.job.status === 'done' ? 'selesai ✅' : 'gagal ⚠️'}`);
+      if (['done', 'error', 'warning'].includes(ev.job.status)) {
+        toast(`${ev.job.title}: ${ev.job.status === 'error' ? 'gagal ⚠️' : 'selesai ✅'}`);
         if (currentTab === 'ide') loadRisetList();
-        if (currentTab === 'produk') loadProduk();
+        if (currentTab === 'output') loadOutput();
       }
     } else if (ev.kind === 'joblog') {
-      const j = status.jobs.find((x) => x.id === ev.id); if (j) { j.log = [...(j.log || []), ev.line].slice(-40); if (currentTab === 'jobs') renderJobs(); }
+      const j = status.jobs.find((x) => x.id === ev.id);
+      if (j) {
+        j.log = [...(j.log || []), ev.line].slice(-40);
+        const st = ev.step && j.steps && j.steps.find((x) => x.key === ev.step); if (st) st.log = [...(st.log || []), ev.line].slice(-8);
+        if (currentTab === 'antrian') renderJobs();
+      }
     } else if (ev.kind === 'chat' && ev.id === chatId) {
       if (ev.done) { live = null; openChat(chatId); return; }
       live = live || { text: '', tools: [] };

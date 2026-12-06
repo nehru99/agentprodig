@@ -260,3 +260,60 @@ main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;min-width:0}
 body.demo{display:flex;flex-direction:column}
 body.demo .app{height:auto;flex:1;min-height:0}
 body.demo .promo{padding-top:7px}
+
+/* antrian: progress + stepper */
+nav a{position:relative}
+.badge{position:absolute;top:6px;right:10px;background:var(--lime);color:#0b0b0b;font-style:normal;font-size:10px;font-weight:800;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
+@media (max-width:760px){.badge{top:0;right:6px}}
+.bar{height:6px;background:var(--bg-2);border:1px solid var(--line);border-radius:6px;margin:12px 0 6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--lime);border-radius:6px;transition:width .4s}
+.stepper{list-style:none;margin:12px 0 6px;padding:0;display:flex;flex-direction:column}
+.stepper li{display:flex;gap:12px;position:relative;padding-bottom:14px}
+.stepper li:not(:last-child)::after{content:"";position:absolute;left:12px;top:26px;bottom:2px;width:2px;background:var(--line)}
+.stepper li.done:not(:last-child)::after{background:var(--lime)}
+.stepper .dotc{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--bg-2);border:1px solid var(--line-2);color:var(--muted);z-index:1}
+.stepper li.done .dotc{background:var(--lime);border-color:var(--lime);color:#0b0b0b}
+.stepper li.running .dotc{border-color:var(--lime);color:var(--lime)}
+.stepper li.running .dotc .spin{width:13px;height:13px}
+.stepper li.error .dotc{background:#3a2020;border-color:var(--err);color:var(--err)}
+.stepper li.pending b,.stepper li.skipped b{color:var(--muted);font-weight:600}
+.stepper li b{font-size:14px;font-weight:700}
+.stepper li > div{min-width:0;flex:1;padding-top:2px}
+.stepper .joblog{margin-top:6px;max-height:110px}
+.note{margin:4px 0 0;font-size:12.5px}
+.err-t{color:var(--err)}
+.st.warning{background:rgba(245,179,1,.15);color:var(--warn)}
+.job.warning{border-color:rgba(245,179,1,.35)}
+.settings label{display:block;font-weight:700;font-size:14px;margin-bottom:8px}
+.settings .row input{flex:1;min-width:0}
+.settings p{margin:10px 0 0;font-size:12.5px}
+
+/* output */
+.out-list{display:flex;flex-direction:column;gap:16px}
+.out{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:14px}
+.out-h{display:flex;gap:12px;align-items:center}
+.out-h .t{flex:1;min-width:0}
+.out-h b{display:block;font-size:17px;font-weight:800;line-height:1.25}
+.scalev{background:var(--bg-2);border:1px solid rgba(212,245,60,.25);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.scalev .eyebrow{margin:0}
+.scalev p{margin:0}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+.row2 .btn{flex:1}
+.small{font-size:12px}
+.olinks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+@media (max-width:760px){.olinks{grid-template-columns:1fr 1fr}}
+.olink{background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;color:var(--text);font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.olink:hover{border-color:var(--lime)}
+.olink span{font-size:20px}
+.olink b{font-size:13.5px;font-weight:700}
+.olink small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.olink.off{opacity:.45;cursor:default}
+.allfiles summary{cursor:pointer;color:var(--lime);font-weight:600;font-size:13px}
+.allfiles .folders{display:block;padding:8px 0 0}
+.lrow{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.lrow > span{font-size:20px;flex:none}
+.lrow .lt{flex:1;min-width:0;display:flex;flex-direction:column}
+.lrow .lt b{font-size:13px}
+.lrow .lt a,.lrow .lt small{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow.off{opacity:.5}
+@media (max-width:760px){.lrow{flex-wrap:wrap}.lrow .lt{flex-basis:calc(100% - 40px)}.lrow .btn{flex:1}}

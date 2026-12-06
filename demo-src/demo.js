@@ -48,9 +48,11 @@
       'RINGKASAN.md',
     ]),
   }];
+const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['lp', 'Bikin landing page'], ['scalev', 'Upload ke Scalev (LP + checkout)'], ['iklan', 'Bikin konten iklan'], ['gpt', 'Bikin prompt Custom GPT'], ['ringkasan', 'Ringkasan + checklist']];
+  const mkSteps = (st) => STEP_LABELS.map(([key, label]) => ({ key, label, status: st, log: [] }));
   let acc = { P1: { status: 'done', folder: PROD, nama: ideas[0].nama } };
   let jobs = [
-    { id: 'j2', type: 'acc', title: 'ACC P1 · Planner Libur Sekolah Anak 14 Hari', status: 'done', created: new Date(Date.now() - 36e5).toISOString(), source: 'manual', log: ['🔧 Skill virtual-office-nehruw', '🔧 Write 1-Produk/Planner Libur Sekolah Anak.html', '🔧 Write 2-Landing Page/landing-page.html', '🔧 Write 3-Konten Iklan/Creative Iklan Planner Libur Sekolah Anak.md', '🔧 Write 4-Prompt Custom GPT/Instructions Custom GPT.md', '🔧 Write RINGKASAN.md'], result: '**Produk jadi** (contoh). Cek folder di tab Produk.' },
+    { id: 'j2', type: 'acc', title: 'ACC P1 · Planner Libur Sekolah Anak 14 Hari', status: 'done', steps: mkSteps('done'), cost: 3.1, created: new Date(Date.now() - 36e5).toISOString(), source: 'manual', log: ['🔧 Skill virtual-office-nehruw', '🔧 Write 1-Produk/Planner Libur Sekolah Anak.html', '🔧 Write 2-Landing Page/landing-page.html', '🔧 Write 3-Konten Iklan/Creative Iklan Planner Libur Sekolah Anak.md', '🔧 Write 4-Prompt Custom GPT/Instructions Custom GPT.md', '🔧 Write RINGKASAN.md'], result: '**Produk jadi** (contoh). Cek folder di tab Produk.' },
     { id: 'j1', type: 'riset', title: `Riset 30 ide · ${today}`, status: 'done', created: new Date(Date.now() - 72e5).toISOString(), source: 'jadwal', log: ['🔧 Skill virtual-office-nehruw', '🔧 WebSearch Meta Ads Library parenting libur sekolah', '🔧 WebSearch tren kue kering natal 2026', '🔧 Write Riset Harian/ide.json'], result: 'Riset selesai (contoh).' },
   ];
   const chats = {
@@ -82,11 +84,28 @@
     if (path === '/api/acc') {
       const idea = ideas.find((i) => i.kode === body.kode);
       acc[body.kode] = { status: 'running', folder: PROD, nama: idea.nama };
-      const job = { id: 'j' + Date.now(), type: 'acc', title: `ACC ${idea.kode} · ${idea.nama}`, status: 'running', created: new Date().toISOString(), source: 'demo', log: ['🔧 Skill virtual-office-nehruw'] };
+      const job = { id: 'j' + Date.now(), type: 'acc', title: `ACC ${idea.kode} · ${idea.nama}`, status: 'running', created: new Date().toISOString(), started: new Date().toISOString(), source: 'demo', log: [], steps: mkSteps('pending') };
       jobs.unshift(job); emit({ kind: 'job', job });
-      setTimeout(() => { acc[body.kode].status = 'done'; job.status = 'done'; job.result = 'Mode demo: di versi asli folder produk lengkap dibikin di sini. Lihat contoh hasilnya di tab Produk.'; emit({ kind: 'job', job }); }, 3500);
+      const fake = { produk: 'Write 1-Produk/produk.html', lp: 'Write 2-Landing Page/landing-page.html', scalev: 'chrome:navigate app.scalev.id', iklan: 'Write 3-Konten Iklan/Creative Iklan.md', gpt: 'Write 4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: 'Write RINGKASAN.md' };
+      job.steps.forEach((st, i) => {
+        setTimeout(() => { st.status = 'running'; st.started = new Date().toISOString(); st.log = ['🔧 ' + fake[st.key]]; job.current = st.key; emit({ kind: 'job', job }); }, i * 2200);
+        setTimeout(() => { st.status = 'done'; emit({ kind: 'job', job }); }, i * 2200 + 2000);
+      });
+      setTimeout(() => { acc[body.kode].status = 'done'; job.status = 'done'; job.result = 'Mode demo: di versi asli semua tahap beneran dikerjain Claude di Mac.'; emit({ kind: 'job', job }); }, STEP_LABELS.length * 2200 + 200);
       return ok(acc[body.kode]);
     }
+    if (path === '/api/settings') return ok({ pixelId: '', schedule: '10:00', ideaCount: 30 });
+    if (path === '/api/scalev') { alert('Mode demo: di versi asli ini buka Chrome di Mac dan upload LP + checkout ke Scalev.'); return ok({}); }
+    if (path === '/api/output') return ok([{
+      name: produk[0].name, path: PROD, mtime: Date.now(), idea: ideas[0],
+      produk: { nama: ideas[0].nama, harga: 99000, harga_coret: 149000, tipe: 'printable', order_bump: { nama: 'Stiker Reward Anak', harga: 24000 } },
+      scalev: { status: 'ok', lp_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href, checkout_url: new URL(window.VO_FILE_URL(PROD + '/2-Landing Page/landing-page.html'), location.href).href + '#order', produk_url: new URL(window.VO_FILE_URL(PROD + '/1-Produk/Planner Libur Sekolah Anak.html'), location.href).href, dashboard_url: '', pixel: 'terpasang', catatan: 'CONTOH DEMO: di versi asli ini link LP Scalev beneran' },
+      files: {
+        produk: PROD + '/1-Produk/Planner Libur Sekolah Anak.html', lp: PROD + '/2-Landing Page/landing-page.html',
+        iklan: PROD + '/3-Konten Iklan/Creative Iklan Planner Libur Sekolah Anak.md', gpt: PROD + '/4-Prompt Custom GPT/Instructions Custom GPT.md', ringkasan: PROD + '/RINGKASAN.md',
+      },
+      job: { id: 'j2', status: 'done' }, tree: produk[0].tree,
+    }]);
     if (path === '/api/produk') return ok(produk);
     if (path === '/api/chats' && method === 'GET') return ok(Object.values(chats).map(({ id, title, updated }) => ({ id, title, updated, busy: false })));
     if (path === '/api/chats' && method === 'POST') { const id = 'c' + Date.now(); chats[id] = { id, title: 'Chat baru', updated: new Date().toISOString(), messages: [] }; return ok(chats[id]); }

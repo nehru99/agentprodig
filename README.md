@@ -17,7 +17,9 @@ pilih ide, ACC, buka folder produk, preview landing page, chat.
 ## Fitur
 - **Riset otomatis tiap jam 10:00 WIB**: 30 ide (4 ide untuk P/AI/K/B/T/O, 3 ide untuk C/G), lengkap skor, CPA, Max CPC, ⭐ terbaik, dan TOP 3.
   Kalau jam 10 Mac lagi mati/tidur, riset jalan otomatis begitu Mac nyala lagi (catch-up).
-- **Tap ACC**: agent bikin folder `Produk/<Nama Produk>/` berisi:
+- **Tap ACC → menu Antrian**: progres 6 tahap kelihatan live (produk → landing page → **upload Scalev via Chrome di Mac** → konten iklan → prompt Custom GPT → ringkasan).
+- **Menu Output**: link **LP, checkout page, dan produk Scalev** (buka/copy), plus file produk (PDF otomatis), konten iklan, prompt Custom GPT. Kalau upload Scalev gagal (misal belum login), ada tombol "Upload ke Scalev sekarang".
+- **Folder** `Produk/<Nama Produk>/` berisi:
   - `1-Produk/` produk jadi + `Order Bump/`
   - `2-Landing Page/landing-page.html` (Scalev HTML Mode, form pemesanan, tanpa WA)
   - `3-Konten Iklan/Creative Iklan <nama>.md` (brief, 10 hook, 3 script, primary text, headline, ide gambar, batch 1 & 2)
@@ -58,5 +60,6 @@ Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lal
 `bash scripts/deploy-demo.sh`: build `public/` + `demo-src/` (mock API & file contoh) ke folder `demo/`, lalu commit + push. GitHub Pages nampilin folder itu di `/agentprodig/demo/`.
 
 ## Catatan
-- Upload ke Scalev & bikin campaign di Ads Manager butuh Chrome, jadi **nggak** dikerjain otomatis. Checklist-nya ada di `RINGKASAN.md`; jalanin lewat Claude Code di Mac.
+- Upload Scalev jalan otomatis lewat Claude in Chrome di Mac (Chrome harus nyala & login Scalev). Agent nggak nyentuh rekening/pembayaran. Campaign Ads Manager masih manual (checklist di `RINGKASAN.md`).
+- Pixel/Dataset ID diisi di menu Antrian → Pengaturan.
 - Tiap riset/ACC/chat pakai kuota Claude Code kamu.

@@ -40,9 +40,9 @@
       <div class="brand"><div class="logo sm">VO</div><div><b>VIRTUAL<span class="hl">OFFICE</span></b><small id="hostName" class="muted"></small></div></div>
       <nav id="nav">
         <a data-tab="ide" class="active"><span class="ni">💡</span><em>Ide</em></a>
-        <a data-tab="produk"><span class="ni">📦</span><em>Produk</em></a>
+        <a data-tab="antrian"><span class="ni">⏳</span><em>Antrian</em><i class="badge hidden" id="qBadge"></i></a>
+        <a data-tab="output"><span class="ni">🚀</span><em>Output</em></a>
         <a data-tab="chat"><span class="ni">💬</span><em>Chat</em></a>
-        <a data-tab="jobs"><span class="ni">⚙️</span><em>Status</em></a>
       </nav>
       <div class="side-foot muted" id="sideFoot"></div>
     </aside>
@@ -75,14 +75,32 @@
         <div id="ideMd" class="md card hidden"></div>
       </section>
 
-      <!-- PRODUK -->
-      <section id="tab-produk" class="tab">
+      <!-- ANTRIAN -->
+      <section id="tab-antrian" class="tab">
+        <div class="hero">
+          <p class="eyebrow">Mesin agent</p>
+          <h1>Antrian <span class="hl">kerjaan.</span></h1>
+          <p class="lead" id="queueSub">Tiap ide yang di-ACC dikerjain per tahap. Pantau sampai mana di sini.</p>
+        </div>
+        <div id="queueList" class="jobs"></div>
+        <h2 class="sec">Riwayat <span class="hl">selesai.</span></h2>
+        <div id="historyList" class="jobs"></div>
+        <h2 class="sec">Peng<span class="hl">aturan.</span></h2>
+        <form class="card settings" id="settingsForm">
+          <label>Meta Pixel / Dataset ID <small class="muted">(dipasang otomatis di LP Scalev)</small></label>
+          <div class="row"><input id="pixelId" inputmode="numeric" placeholder="contoh: 1234567890123456"><button class="btn primary">Simpan</button></div>
+          <p class="muted" id="settingsInfo"></p>
+        </form>
+      </section>
+
+      <!-- OUTPUT -->
+      <section id="tab-output" class="tab">
         <div class="hero">
           <p class="eyebrow">Hasil ACC</p>
-          <h1>4 aset, <span class="hl">satu folder.</span></h1>
-          <p class="lead">Produk, landing page, konten iklan, dan prompt Custom GPT. Tap file buat preview, copy, atau download.</p>
+          <h1>Siap <span class="hl">diiklanin.</span></h1>
+          <p class="lead">Link LP & checkout Scalev, file produk, konten iklan, dan prompt Custom GPT per produk.</p>
         </div>
-        <div id="produkList" class="produk-list"></div>
+        <div id="outputList" class="out-list"></div>
       </section>
 
       <!-- CHAT -->
@@ -108,15 +126,6 @@
         </div>
       </section>
 
-      <!-- JOBS -->
-      <section id="tab-jobs" class="tab">
-        <div class="hero">
-          <p class="eyebrow">Mesin agent</p>
-          <h1>Status <span class="hl">kerjaan.</span></h1>
-          <p class="lead" id="statusSub"></p>
-        </div>
-        <div id="jobList" class="jobs"></div>
-      </section>
     </main>
   </div>
 </div>

@@ -6,7 +6,8 @@ const os = require('os');
 const cron = require('node-cron');
 const config = require('./lib/config');
 const claude = require('./lib/claude');
-const { risetPrompt, accPrompt, chatGuard } = require('./lib/prompts');
+const { risetPrompt, accSteps, scalevPrompt, chatGuard } = require('./lib/prompts');
+const { execFile } = require('child_process');
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -18,7 +19,8 @@ fs.mkdirSync(CHATS_DIR, { recursive: true });
 let state = { jobs: [], acc: {} };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
 // job yang "running" saat server mati dianggap gagal
-state.jobs.forEach((j) => { if (j.status === 'running' || j.status === 'queued') { j.status = 'error'; j.result = (j.result || '') + '\n(Server restart saat job jalan)'; } });
+state.jobs.forEach((j) => { if (j.status === 'running' || j.status === 'queued') { j.status = 'error'; j.result = (j.result || '') + '\n(Server restart saat job jalan)'; (j.steps || []).forEach((st) => { if (st.status === 'running' || st.status === 'pending') st.status = 'error'; }); } });
+Object.values(state.acc).forEach((a) => { if (a.status === 'running') a.status = 'error'; });
 const saveState = () => { state.jobs = state.jobs.slice(-100); fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2)); };
 saveState();
 
@@ -65,7 +67,23 @@ function addJob(job) {
   pump();
   return job;
 }
-const publicJob = (j) => ({ ...j, log: j.log.slice(-40) });
+const publicJob = (j) => ({
+  ...j, prompt: undefined, log: (j.log || []).slice(-40),
+  steps: j.steps && j.steps.map(({ prompt, ...st }) => ({ ...st, log: (st.log || []).slice(-8) })),
+});
+async function runOne(job, prompt, { sessionId, chrome, step } = {}) {
+  return claude.run({
+    prompt, sessionId, chrome,
+    onEvent: (e) => {
+      if (e.type === 'tool') {
+        const line = `🔧 ${e.name.replace('mcp__claude-in-chrome__', 'chrome:')} ${e.input}`;
+        job.log.push(line); if (step) { step.log = [...(step.log || []), line].slice(-30); }
+        broadcast({ kind: 'joblog', id: job.id, step: step && step.key, line });
+      }
+    },
+  });
+}
+
 async function pump() {
   if (busy || !queue.length) return;
   busy = true;
@@ -73,24 +91,62 @@ async function pump() {
   job.status = 'running'; job.started = new Date().toISOString(); saveState();
   broadcast({ kind: 'job', job: publicJob(job) });
   try {
-    const r = await claude.run({
-      prompt: job.prompt,
-      onEvent: (e) => {
-        if (e.type === 'tool') { job.log.push(`🔧 ${e.name} ${e.input}`); broadcast({ kind: 'joblog', id: job.id, line: `🔧 ${e.name} ${e.input}` }); }
-      },
-    });
-    job.result = r.text; job.cost = r.cost; job.sessionId = r.sessionId;
-    job.status = r.isError ? 'error' : 'done';
-    if (job.type === 'acc' && !r.isError) state.acc[job.accKey] = { ...state.acc[job.accKey], status: 'done' };
-    if (job.type === 'acc' && r.isError) state.acc[job.accKey] = { ...state.acc[job.accKey], status: 'error' };
+    if (job.steps) await runSteps(job);
+    else {
+      const r = await runOne(job, job.prompt);
+      job.result = r.text; job.cost = r.cost; job.sessionId = r.sessionId;
+      job.status = r.isError ? 'error' : 'done';
+    }
   } catch (e) {
     job.status = 'error'; job.result = String(e);
   }
+  if (job.accKey) state.acc[job.accKey] = { ...state.acc[job.accKey], status: job.status === 'error' ? 'error' : 'done' };
   job.finished = new Date().toISOString();
   saveState();
   broadcast({ kind: 'job', job: publicJob(job) });
   busy = false;
   pump();
+}
+
+// Jalankan tahap ACC satu-satu dalam 1 sesi Claude (di-resume), update progres tiap tahap.
+const CRITICAL = new Set(['produk', 'lp']);
+async function runSteps(job) {
+  let sessionId = null, cost = 0, failedCritical = false;
+  for (const step of job.steps) {
+    if (step.status === 'done') continue;
+    if (failedCritical) { step.status = 'skipped'; continue; }
+    step.status = 'running'; step.started = new Date().toISOString(); job.current = step.key;
+    saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+    const r = await runOne(job, step.prompt, { sessionId: step.fresh ? null : sessionId, chrome: !!step.chrome, step });
+    if (!step.fresh) sessionId = r.sessionId || sessionId;
+    cost += r.cost || 0;
+    step.result = r.text; step.finished = new Date().toISOString();
+    step.status = r.isError ? 'error' : 'done';
+    if (step.key === 'produk' && !r.isError) await makePdfs(path.join(job.folderAbs, '1-Produk'));
+    if (step.key === 'scalev') {
+      const sc = readJSON(path.join(job.folderAbs, 'scalev.json'));
+      if (!sc || !sc.lp_url || sc.status === 'gagal' || sc.status === 'perlu_login') step.status = 'error';
+      step.note = sc ? (sc.status === 'perlu_login' ? 'Scalev minta login di Chrome Mac' : sc.catatan || '') : 'scalev.json nggak ada';
+    }
+    if (step.status === 'error' && CRITICAL.has(step.key)) failedCritical = true;
+    saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+  }
+  job.cost = cost; job.current = null; job.sessionId = sessionId;
+  const last = job.steps[job.steps.length - 1];
+  job.result = last.result || '';
+  job.status = failedCritical ? 'error' : job.steps.some((s) => s.status === 'error') ? 'warning' : 'done';
+}
+
+// Printable HTML -> PDF pakai Chrome headless (buat file pengiriman Scalev).
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+function makePdfs(dir) {
+  if (!fs.existsSync(dir) || !fs.existsSync(CHROME)) return Promise.resolve();
+  const files = [];
+  (function walkDir(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walkDir(f); else if (/\.html?$/i.test(e.name) && !/-app\.html?$/i.test(e.name)) files.push(f); } })(dir);
+  return files.reduce((p, f) => p.then(() => new Promise((res) => {
+    const out = f.replace(/\.html?$/i, '.pdf');
+    execFile(CHROME, ['--headless=new', '--disable-gpu', '--no-pdf-header-footer', `--print-to-pdf=${out}`, 'file://' + f], { timeout: 120000 }, () => res());
+  })), Promise.resolve());
 }
 
 // Jangan pernah bikin folder kalau drive Data belum ke-mount (biar nggak nyampah di /Volumes).
@@ -167,10 +223,66 @@ app.post('/api/acc', (req, res) => {
   const folder = path.join(config.PRODUK_DIR, name);
   for (const sub of ['1-Produk/Order Bump', '2-Landing Page', '3-Konten Iklan', '4-Prompt Custom GPT']) fs.mkdirSync(path.join(folder, sub), { recursive: true });
   fs.writeFileSync(path.join(folder, 'ide.json'), JSON.stringify({ ...idea, riset: date }, null, 2));
-  const job = addJob({ type: 'acc', accKey: key, date, kode, title: `ACC ${kode} · ${idea.nama}`, prompt: accPrompt({ idea, date, folder }) });
+  const steps = accSteps({ idea, date, folder }).map((st) => ({ ...st, status: 'pending', log: [] }));
+  const job = addJob({ type: 'acc', accKey: key, date, kode, title: `ACC ${kode} · ${idea.nama}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
   state.acc[key] = { status: 'running', folder: path.relative(config.outputDir, folder), jobId: job.id, nama: idea.nama };
   saveState();
   res.json(state.acc[key]);
+});
+
+// Ulang upload Scalev (misal tadi Chrome belum login)
+app.post('/api/scalev', (req, res) => {
+  const folder = insideOutput(String(req.body.folder || ''));
+  if (!folder || !fs.existsSync(path.join(folder, '2-Landing Page'))) return res.status(404).json({ error: 'Folder produk nggak ketemu' });
+  if (state.jobs.some((j) => j.folderAbs === folder && (j.status === 'running' || j.status === 'queued'))) return res.status(409).json({ error: 'Produk ini masih diproses' });
+  const pixel = config.pixelId ? `Pixel/Dataset ID Meta: ${config.pixelId}` : 'Pixel/Dataset ID belum diisi Nehru: lewati pemasangan pixel, catat di scalev.json.';
+  const steps = [{ key: 'scalev', label: 'Upload ke Scalev (LP + checkout)', chrome: true, fresh: true, prompt: scalevPrompt(folder, pixel), status: 'pending', log: [] }];
+  const job = addJob({ type: 'scalev', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
+  res.json(publicJob(job));
+});
+
+// Pengaturan dari HP (Pixel ID)
+app.get('/api/settings', (req, res) => res.json({ pixelId: config.pixelId || '', schedule: config.scheduleTime, ideaCount: config.ideaCount }));
+app.post('/api/settings', (req, res) => {
+  const pixelId = String(req.body.pixelId || '').replace(/[^0-9]/g, '').slice(0, 20);
+  config.save({ pixelId });
+  res.json({ ok: true, pixelId });
+});
+
+// Output: ringkasan per produk (link Scalev + file penting)
+function findFile(dir, re) {
+  if (!fs.existsSync(dir)) return null;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isFile() && re.test(e.name)) return path.join(dir, e.name);
+  }
+  return null;
+}
+app.get('/api/output', (req, res) => {
+  if (!fs.existsSync(config.PRODUK_DIR)) return res.json([]);
+  const rel = (f) => (f ? path.relative(config.outputDir, f) : null);
+  const list = fs.readdirSync(config.PRODUK_DIR, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => {
+    const full = path.join(config.PRODUK_DIR, e.name);
+    const produk = readJSON(path.join(full, '1-Produk', 'produk.json'));
+    const pdir = path.join(full, '1-Produk');
+    const main = produk && produk.file_utama ? path.join(pdir, produk.file_utama) : null;
+    const mainPdf = main ? main.replace(/\.html?$/i, '.pdf') : findFile(pdir, /\.pdf$/i);
+    const job = [...state.jobs].reverse().find((j) => j.folderAbs === full);
+    return {
+      name: e.name, path: rel(full), mtime: fs.statSync(full).mtimeMs,
+      idea: readJSON(path.join(full, 'ide.json')), produk, scalev: readJSON(path.join(full, 'scalev.json')),
+      files: {
+        produk: rel(mainPdf && fs.existsSync(mainPdf) ? mainPdf : main && fs.existsSync(main) ? main : findFile(pdir, /\.(pdf|html?)$/i)),
+        produkHtml: rel(main && fs.existsSync(main) ? main : null),
+        lp: rel(findFile(path.join(full, '2-Landing Page'), /\.html?$/i)),
+        iklan: rel(findFile(path.join(full, '3-Konten Iklan'), /\.md$/i)),
+        gpt: rel(findFile(path.join(full, '4-Prompt Custom GPT'), /^Instructions.*\.md$/i)),
+        ringkasan: rel(findFile(full, /^RINGKASAN\.md$/i)),
+      },
+      job: job ? { id: job.id, status: job.status, current: job.current } : null,
+      tree: walk(full, config.outputDir),
+    };
+  });
+  res.json(list.sort((a, b) => b.mtime - a.mtime));
 });
 
 // ---------- API: produk & file ----------
