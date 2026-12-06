@@ -82,6 +82,7 @@ const STEP_LABELS = [['produk', 'Bikin produk + order bump'], ['hosting', 'Uploa
     if (path.startsWith('/api/riset/') && path !== '/api/riset/run') return ok({ date: today, data: riset, md: '', acc });
     if (path === '/api/riset/run') { alert('Mode demo: di versi asli ini jalanin riset 30 ide pakai Claude Code di Mac (10–30 menit).'); return ok({}); }
     if (path === '/api/acc') {
+      alert('⚠️ INI DEMO, BUKAN APP ASLI.\n\nACC di sini cuma simulasi: nggak bikin produk, nggak upload ke Scalev, dan nggak masuk Output.\n\nBuat ACC beneran, buka app asli yang jalan di Mac kamu (http://<IP-Mac>:8787), bukan link github.io.');
       const idea = ideas.find((i) => i.kode === body.kode);
       acc[body.kode] = { status: 'running', folder: PROD, nama: idea.nama };
       const job = { id: 'j' + Date.now(), type: 'acc', title: `ACC ${idea.kode} · ${idea.nama}`, status: 'running', created: new Date().toISOString(), started: new Date().toISOString(), source: 'demo', log: [], steps: mkSteps('pending') };
