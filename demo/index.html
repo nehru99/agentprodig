@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Virtual Office (demo)</title>
+<meta name="theme-color" content="#0b0b0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Virtual Office">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <div class="logo">VO</div>
+    <p class="eyebrow center">Virtual Office @nehruw</p>
+    <h1>Agent prodig <span class="hl">50rb/hari.</span></h1>
+    <p class="muted">Masukin PIN dari Mac lo</p>
+    <input id="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="••••••" maxlength="6">
+    <button class="btn primary block" type="submit">Masuk <span>→</span></button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <div class="promo" id="promoBar">⚡ Riset berikutnya dalam <b id="nextRiset">--:--:--</b><button class="promo-btn" id="promoRun">Riset sekarang</button></div>
+
+  <div class="shell">
+    <aside class="side">
+      <div class="brand"><div class="logo sm">VO</div><div><b>VIRTUAL<span class="hl">OFFICE</span></b><small id="hostName" class="muted"></small></div></div>
+      <nav id="nav">
+        <a data-tab="ide" class="active"><span class="ni">💡</span><em>Ide</em></a>
+        <a data-tab="produk"><span class="ni">📦</span><em>Produk</em></a>
+        <a data-tab="chat"><span class="ni">💬</span><em>Chat</em></a>
+        <a data-tab="jobs"><span class="ni">⚙️</span><em>Status</em></a>
+      </nav>
+      <div class="side-foot muted" id="sideFoot"></div>
+    </aside>
+
+    <main>
+      <!-- IDE -->
+      <section id="tab-ide" class="tab active">
+        <div class="hero">
+          <p class="eyebrow">Riset harian · Meta Ads 50rb/hari</p>
+          <h1>Ide prodig <span class="hl">hari ini.</span></h1>
+          <p class="lead" id="ideSub">Riset otomatis tiap jam 10:00 WIB. Pilih satu, tap ACC, sisanya agent yang kerjain.</p>
+          <div class="hero-actions">
+            <select id="dateSel"></select>
+            <button class="btn primary" id="runRiset">Riset sekarang <span>→</span></button>
+          </div>
+        </div>
+
+        <div class="stats" id="stats"></div>
+        <div id="runningBanner" class="banner hidden"></div>
+        <div id="ideCtx" class="ctx hidden"></div>
+
+        <div id="top3wrap" class="hidden">
+          <h2 class="sec">TOP 3 <span class="hl">hari ini.</span></h2>
+          <div id="top3" class="top3"></div>
+        </div>
+
+        <h2 class="sec" id="allTitle">Semua <span class="hl">ide.</span></h2>
+        <div class="chips" id="nicheChips"></div>
+        <div id="ideList" class="grid"></div>
+        <div id="ideMd" class="md card hidden"></div>
+      </section>
+
+      <!-- PRODUK -->
+      <section id="tab-produk" class="tab">
+        <div class="hero">
+          <p class="eyebrow">Hasil ACC</p>
+          <h1>4 aset, <span class="hl">satu folder.</span></h1>
+          <p class="lead">Produk, landing page, konten iklan, dan prompt Custom GPT. Tap file buat preview, copy, atau download.</p>
+        </div>
+        <div id="produkList" class="produk-list"></div>
+      </section>
+
+      <!-- CHAT -->
+      <section id="tab-chat" class="tab chat-tab">
+        <div class="chat-wrap">
+          <div class="chat-list" id="chatListPane">
+            <p class="eyebrow">Claude Code di Mac</p>
+            <h2 class="sec small">Chat <span class="hl">agent.</span></h2>
+            <button class="btn primary block" id="newChat">+ Chat baru</button>
+            <div id="chatList"></div>
+          </div>
+          <div class="chat-main" id="chatMain">
+            <div class="chat-head">
+              <button class="btn ghost back" id="chatBack">‹</button>
+              <span class="dot"></span><b id="chatTitle">Pilih / buat chat</b>
+            </div>
+            <div class="msgs" id="msgs"></div>
+            <form class="composer" id="composer">
+              <textarea id="msgInput" rows="1" placeholder="Ketik pesan… contoh: ACC K2"></textarea>
+              <button class="btn primary" id="sendBtn">Kirim <span>→</span></button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- JOBS -->
+      <section id="tab-jobs" class="tab">
+        <div class="hero">
+          <p class="eyebrow">Mesin agent</p>
+          <h1>Status <span class="hl">kerjaan.</span></h1>
+          <p class="lead" id="statusSub"></p>
+        </div>
+        <div id="jobList" class="jobs"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- viewer -->
+<div id="viewer" class="viewer hidden">
+  <div class="viewer-head">
+    <button class="btn ghost" id="viewerClose">✕</button>
+    <b id="viewerTitle"></b>
+    <div class="row">
+      <button class="btn sm" id="viewerCopy">Copy</button>
+      <a class="btn sm" id="viewerOpen" target="_blank">Buka</a>
+      <a class="btn sm primary" id="viewerDl">Download</a>
+    </div>
+  </div>
+  <div id="viewerBody" class="viewer-body"></div>
+</div>
+<div id="installBar" class="install hidden">
+  <div class="install-ico"><img src="icons/icon-192.png" alt=""></div>
+  <div class="install-txt"><b>Install Virtual Office</b><span id="installHint">Pasang di home screen biar kebuka kayak aplikasi.</span></div>
+  <button class="btn primary sm" id="installBtn">Install</button>
+  <button class="install-x" id="installX" aria-label="Tutup">✕</button>
+</div>
+<div id="installSheet" class="sheet hidden">
+  <div class="sheet-card">
+    <p class="eyebrow">Install app</p>
+    <h3>Pasang di <span class="hl">home screen.</span></h3>
+    <ol id="installSteps" class="steps"></ol>
+    <button class="btn primary block" id="sheetOk">Oke, ngerti</button>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -4,7 +4,7 @@ Web app + PWA buat ngontrol agent produk digital (Meta Ads Rp50rb/hari) dari HP.
 Server jalan di Mac dan pakai **Claude Code** (`claude -p`) + skill `virtual-office-nehruw`,
 jadi hasilnya sama kayak ngobrol langsung di Claude Code.
 
-### 👉 [Coba demo live](https://nehru99.github.io/agentprodig/)
+### 👉 [Coba demo live](https://nehru99.github.io/agentprodig/demo/)
 Demo pakai **data contoh** (bukan riset asli) dan nggak nyambung ke Claude. Semua tombol bisa diklik:
 pilih ide, ACC, buka folder produk, preview landing page, chat.
 
@@ -55,7 +55,7 @@ Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lal
   `sudo pmset repeat wakeorpoweron MTWRFSU 09:55:00` (Mac harus dicolok charger).
 
 ## Update demo
-`bash scripts/deploy-demo.sh`: build `public/` + `demo/` (mock API & file contoh) lalu push ke branch `gh-pages`.
+`bash scripts/deploy-demo.sh`: build `public/` + `demo-src/` (mock API & file contoh) ke folder `demo/`, lalu commit + push. GitHub Pages nampilin folder itu di `/agentprodig/demo/`.
 
 ## Catatan
 - Upload ke Scalev & bikin campaign di Ads Manager butuh Chrome, jadi **nggak** dikerjain otomatis. Checklist-nya ada di `RINGKASAN.md`; jalanin lewat Claude Code di Mac.
