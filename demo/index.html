@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=000118451e">
+<link rel="stylesheet" href="style.css?v=8f9aa27b15">
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 </head>
@@ -55,25 +55,25 @@
           <h1>Ide prodig <span class="hl">hari ini.</span></h1>
           <p class="lead" id="ideSub">Riset otomatis tiap jam 10:00 WIB. Pilih satu, tap ACC, sisanya agent yang kerjain.</p>
           <div class="hero-actions">
-            <select id="dateSel"></select>
             <button class="btn primary" id="runRiset">Riset sekarang <span>→</span></button>
-            <button class="btn danger" id="delRiset" title="Hapus riset tanggal ini">🗑</button>
           </div>
         </div>
 
         <div class="stats" id="stats"></div>
         <div id="runningBanner" class="banner hidden"></div>
-        <div id="ideCtx" class="ctx hidden"></div>
-
-        <div id="top3wrap" class="hidden">
-          <h2 class="sec">TOP 3 <span class="hl">hari ini.</span></h2>
-          <div id="top3" class="top3"></div>
-        </div>
-
-        <h2 class="sec" id="allTitle">Semua <span class="hl">ide.</span></h2>
-        <div class="chips" id="nicheChips"></div>
-        <div id="ideList" class="grid"></div>
-        <div id="ideMd" class="md card hidden"></div>
+        <h2 class="sec">Riset per <span class="hl">tanggal.</span></h2>
+        <div id="ideDays" class="days"></div>
+        <div id="dayHold" class="hidden"><div id="dayBody">
+          <div id="ideCtx" class="ctx hidden"></div>
+          <div id="top3wrap" class="hidden">
+            <h2 class="sec">TOP <span class="hl">3.</span></h2>
+            <div id="top3" class="top3"></div>
+          </div>
+          <h2 class="sec" id="allTitle">Semua <span class="hl">ide.</span></h2>
+          <div class="chips" id="nicheChips"></div>
+          <div id="ideList" class="grid"></div>
+          <div id="ideMd" class="md card hidden"></div>
+        </div></div>
       </section>
 
       <!-- ANTRIAN -->
@@ -156,7 +156,7 @@
 </div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="demo.js?v=000118451e"></script>
-<script src="app.js?v=000118451e"></script>
+<script src="demo.js?v=8f9aa27b15"></script>
+<script src="app.js?v=8f9aa27b15"></script>
 </body>
 </html>

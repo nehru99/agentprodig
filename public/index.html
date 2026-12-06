@@ -55,25 +55,25 @@
           <h1>Ide prodig <span class="hl">hari ini.</span></h1>
           <p class="lead" id="ideSub">Riset otomatis tiap jam 10:00 WIB. Pilih satu, tap ACC, sisanya agent yang kerjain.</p>
           <div class="hero-actions">
-            <select id="dateSel"></select>
             <button class="btn primary" id="runRiset">Riset sekarang <span>→</span></button>
-            <button class="btn danger" id="delRiset" title="Hapus riset tanggal ini">🗑</button>
           </div>
         </div>
 
         <div class="stats" id="stats"></div>
         <div id="runningBanner" class="banner hidden"></div>
-        <div id="ideCtx" class="ctx hidden"></div>
-
-        <div id="top3wrap" class="hidden">
-          <h2 class="sec">TOP 3 <span class="hl">hari ini.</span></h2>
-          <div id="top3" class="top3"></div>
-        </div>
-
-        <h2 class="sec" id="allTitle">Semua <span class="hl">ide.</span></h2>
-        <div class="chips" id="nicheChips"></div>
-        <div id="ideList" class="grid"></div>
-        <div id="ideMd" class="md card hidden"></div>
+        <h2 class="sec">Riset per <span class="hl">tanggal.</span></h2>
+        <div id="ideDays" class="days"></div>
+        <div id="dayHold" class="hidden"><div id="dayBody">
+          <div id="ideCtx" class="ctx hidden"></div>
+          <div id="top3wrap" class="hidden">
+            <h2 class="sec">TOP <span class="hl">3.</span></h2>
+            <div id="top3" class="top3"></div>
+          </div>
+          <h2 class="sec" id="allTitle">Semua <span class="hl">ide.</span></h2>
+          <div class="chips" id="nicheChips"></div>
+          <div id="ideList" class="grid"></div>
+          <div id="ideMd" class="md card hidden"></div>
+        </div></div>
       </section>
 
       <!-- ANTRIAN -->

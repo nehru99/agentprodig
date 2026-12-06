@@ -35,8 +35,21 @@ function authed(req) {
   const m = (req.headers.cookie || '').match(/vo_token=([a-f0-9]+)/);
   return m && m[1] === TOKEN;
 }
+// Anti tebak PIN: app bisa dibuka dari internet (Tailscale Funnel), jadi salah PIN dibatasi.
+// Per IP: 5x salah / 15 menit. Total semua IP: 20x salah / 15 menit -> login dikunci 15 menit.
+const fails = new Map(); let globalFails = [];
+const WIN = 15 * 60 * 1000;
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 app.post('/api/login', (req, res) => {
-  if (String(req.body.pin || '') !== String(config.pin)) return res.status(401).json({ error: 'PIN salah' });
+  const now = Date.now(), ip = clientIp(req);
+  globalFails = globalFails.filter((t) => now - t < WIN);
+  const mine = (fails.get(ip) || []).filter((t) => now - t < WIN);
+  if (mine.length >= 5 || globalFails.length >= 20) return res.status(429).json({ error: 'Kebanyakan salah PIN. Coba lagi 15 menit lagi.' });
+  if (String(req.body.pin || '') !== String(config.pin)) {
+    mine.push(now); fails.set(ip, mine); globalFails.push(now);
+    return res.status(401).json({ error: `PIN salah (sisa ${Math.max(0, 5 - mine.length)}x coba)` });
+  }
+  fails.delete(ip);
   res.setHeader('Set-Cookie', `vo_token=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
   res.json({ ok: true });
 });
@@ -92,7 +105,13 @@ async function runOne(job, prompt, { sessionId, chrome, step } = {}) {
     prompt, sessionId, chrome,
     onSpawn: (c) => children.set(job.id, c),
     onEvent: (e) => {
+      if (e.type === 'progress') {
+        if (step) step.progress = e.text; else job.progress = e.text;
+        broadcast({ kind: 'jobprogress', id: job.id, step: step && step.key, text: e.text });
+        return;
+      }
       if (e.type === 'tool') {
+        if (step) step.progress = ''; else job.progress = '';
         const line = `🔧 ${e.name.replace('mcp__claude-in-chrome__', 'chrome:')} ${e.input}`;
         job.log.push(line); if (step) { step.log = [...(step.log || []), line].slice(-30); }
         broadcast({ kind: 'joblog', id: job.id, step: step && step.key, line });
@@ -229,7 +248,8 @@ app.get('/api/riset', (req, res) => {
   const days = fs.readdirSync(config.RISET_DIR).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse();
   res.json(days.map((d) => {
     const j = readJSON(path.join(config.RISET_DIR, d, 'ide.json'));
-    return { date: d, count: j ? (j.ideas || []).length : 0, hasJson: !!j, hasMd: fs.existsSync(path.join(config.RISET_DIR, d, 'ide.md')) };
+    const acc = Object.entries(state.acc).filter(([k, v]) => k.startsWith(d + ':') && !['error', 'cancelled'].includes(v.status)).length;
+    return { date: d, acc, count: j ? (j.ideas || []).length : 0, hasJson: !!j, hasMd: fs.existsSync(path.join(config.RISET_DIR, d, 'ide.md')) };
   }));
 });
 app.get('/api/riset/:date', (req, res) => {

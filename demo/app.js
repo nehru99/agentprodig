@@ -9,7 +9,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.rem
 
 async function api(url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  if (r.status === 401) { showLogin(); throw new Error('login'); }
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('login'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -65,7 +65,7 @@ const ST_LABEL = { queued: 'antre', running: 'jalan…', done: 'selesai', error:
 const ST_ICON = { done: '✓', running: '', error: '!', pending: '', skipped: '–', cancelled: '✕' };
 const ago = (t) => { if (!t) return ''; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'barusan' : m < 60 ? `${m} mnt` : `${Math.floor(m / 60)} jam ${m % 60} mnt`; };
 function jobCard(j) {
-  const steps = j.steps || [{ key: 'main', label: j.type === 'riset' ? `Riset ${status.ideaCount || 30} ide (web search + skill)` : 'Proses', status: j.status === 'queued' ? 'pending' : j.status === 'warning' ? 'done' : j.status, log: j.log }];
+  const steps = j.steps || [{ key: 'main', label: j.type === 'riset' ? `Riset ${status.ideaCount || 30} ide (web search + skill)` : 'Proses', status: j.status === 'queued' ? 'pending' : j.status === 'warning' ? 'done' : j.status, log: j.log, progress: j.progress, started: j.started }];
   const doneN = steps.filter((x) => x.status === 'done').length;
   const pct = Math.round((doneN / steps.length) * 100);
   const cur = steps.find((x) => x.status === 'running');
@@ -77,7 +77,7 @@ function jobCard(j) {
       <span class="dotc">${x.status === 'running' ? '<span class="spin"></span>' : ST_ICON[x.status] || i + 1}</span>
       <div><b>${esc(x.label)}</b>${x.status === 'running' ? ` <small class="hl">· lagi dikerjain ${ago(x.started)}</small>` : x.status === 'error' ? ` <small class="err-t">· gagal</small>` : ''}
       ${x.note ? `<p class="muted note">${esc(x.note)}</p>` : ''}
-      ${x.status === 'running' && x.log && x.log.length ? `<div class="joblog">${esc(x.log.slice(-4).join('\n'))}</div>` : ''}</div></li>`).join('')}</ol>
+      ${x.status === 'running' && ((x.log && x.log.length) || x.progress) ? `<div class="joblog">${esc([...(x.log || []).slice(-4), x.progress].filter(Boolean).join('\n'))}</div>` : ''}</div></li>`).join('')}</ol>
     ${(j.status === 'done' || j.status === 'warning') && j.type !== 'riset' ? `<button class="btn primary sm" data-go="output">Lihat output <span>→</span></button>` : ''}
     ${(j.status === 'done' || j.status === 'warning') && j.type === 'riset' ? `<button class="btn primary sm" data-go="ide">Lihat ide <span>→</span></button>` : ''}
     ${cur ? '' : j.result ? `<details><summary>Catatan agent</summary><div class="md">${md(j.result)}</div></details>` : ''}
@@ -123,21 +123,43 @@ $('#runRiset').onclick = async () => {
 };
 
 // ---------- ide ----------
-let risetData = null, nicheFilter = 'ALL';
+let risetData = null, nicheFilter = 'ALL', risetDays = [], openDay, daysInit = false;
+const fmtDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 async function loadRisetList() {
-  const list = await api('/api/riset');
-  const sel = $('#dateSel'); const prev = sel.value;
-  sel.innerHTML = list.length ? list.map((d) => `<option value="${d.date}">${d.date}${d.count ? ` · ${d.count} ide` : ' · proses'}</option>`).join('') : '<option value="">Belum ada riset</option>';
-  if (prev && list.some((d) => d.date === prev)) sel.value = prev;
-  if (sel.value) loadRiset(sel.value); else renderIdeas();
+  risetDays = await api('/api/riset');
+  if (!daysInit) { openDay = risetDays.length ? risetDays[0].date : null; daysInit = true; } // pertama buka: tanggal terbaru kebuka
+  if (openDay && !risetDays.some((d) => d.date === openDay)) openDay = null;
+  renderDays();
+  if (openDay) loadRiset(openDay); else { risetData = null; renderIdeas(); }
 }
-$('#dateSel').onchange = (e) => loadRiset(e.target.value);
-$('#delRiset').onclick = async () => {
-  const d = $('#dateSel').value; if (!d) return;
-  if (!confirm(`Hapus hasil riset ${d}?\n\nFolder riset dipindah ke Trash Mac (masih bisa dikembalikan). Produk yang udah di-ACC nggak ikut kehapus.`)) return;
-  try { await api('/api/riset/delete', { method: 'POST', body: { date: d } }); toast('Riset dihapus'); $('#dateSel').value = ''; risetData = null; loadRisetList(); } catch (e) { toast(e.message); }
-};
-async function loadRiset(date) { risetData = await api('/api/riset/' + date); renderIdeas(); }
+function renderDays() {
+  const box = $('#ideDays'), body = $('#dayBody');
+  $('#dayHold').appendChild(body); // amankan isi sebelum list digambar ulang
+  box.innerHTML = risetDays.length ? risetDays.map((d) => `<div class="day ${d.date === openDay ? 'open' : ''}">
+      <div class="day-h" data-day="${d.date}"><span class="chev">›</span>
+        <div class="t"><b>${esc(fmtDay(d.date))}${d.date === (status && status.today) ? ' <span class="tag-acc done">hari ini</span>' : ''}</b>
+        <small class="muted">${d.count ? `${d.count} ide` : 'lagi diriset…'}${d.acc ? ` · <span class="hl">${d.acc} di-ACC</span>` : ''}</small></div>
+        <button class="iconbtn" title="Hapus riset tanggal ini" data-delday="${d.date}">🗑</button></div>
+      <div class="day-b"></div></div>`).join('')
+    : '<div class="card muted">Belum ada riset. Tunggu jadwal jam 10 pagi, atau tap <b>Riset sekarang</b>.</div>';
+  const openB = $('.day.open .day-b', box);
+  if (openB) openB.appendChild(body);
+  $$('.day-h', box).forEach((h) => (h.onclick = (e) => {
+    if (e.target.closest('[data-delday]')) return;
+    const d = h.dataset.day;
+    openDay = openDay === d ? null : d;
+    renderDays();
+    if (openDay) { risetData = null; loadRiset(openDay); setTimeout(() => h.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
+    else { risetData = null; renderIdeas(); }
+  }));
+  $$('[data-delday]', box).forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const d = b.dataset.delday;
+    if (!confirm(`Hapus hasil riset ${fmtDay(d)}?\n\nFolder riset dipindah ke Trash Mac (masih bisa dikembalikan). Produk yang udah di-ACC nggak ikut kehapus.`)) return;
+    try { await api('/api/riset/delete', { method: 'POST', body: { date: d } }); toast('Riset dihapus'); if (openDay === d) { openDay = null; risetData = null; } loadRisetList(); } catch (err) { toast(err.message); }
+  }));
+}
+async function loadRiset(date) { const r = await api('/api/riset/' + date); if (date !== openDay) return; risetData = r; renderIdeas(); }
 
 function renderStats(items) { $('#stats').innerHTML = items.map(([n, l]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join(''); }
 function renderIdeas() {
@@ -147,8 +169,8 @@ function renderIdeas() {
   if (d && d.konteks_kalender) $('#ideCtx').innerHTML = `📅 ${esc(d.konteks_kalender)}`;
   if (!d) {
     $('#top3wrap').classList.add('hidden'); $('#nicheChips').innerHTML = '';
-    renderStats([['0', 'ide hari ini'], [status.ideaCount || 30, 'ide tiap riset'], [status.schedule || '10:00', 'jadwal riset (WIB)'], ['4', 'aset per produk ACC']]);
-    list.innerHTML = risetData && risetData.md ? '' : '<div class="card muted">Belum ada ide. Tunggu jadwal jam 10 pagi, atau tap <b>Riset sekarang</b>.</div>';
+    renderStats([[risetDays.length, 'hari riset'], [status.ideaCount || 30, 'ide tiap riset'], [status.schedule || '10:00', 'jadwal riset (WIB)'], ['4', 'aset per produk ACC']]);
+    list.innerHTML = risetData && risetData.md ? '' : '<div class="card muted">Ide tanggal ini belum siap (riset masih jalan atau gagal).</div>';
     mdBox.classList.toggle('hidden', !(risetData && risetData.md)); if (risetData && risetData.md) mdBox.innerHTML = md(risetData.md);
     return;
   }
@@ -159,7 +181,7 @@ function renderIdeas() {
   $('#top3').innerHTML = t3.map((t, i) => `<div class="t"><span class="rank">#${i + 1} · ${esc(t.kode)}</span><h4>${esc(byKode[t.kode] ? byKode[t.kode].nama : t.kode)}</h4><p>${esc(t.alasan)}</p></div>`).join('');
   const accCount = Object.values(risetData.acc || {}).filter((a) => a.status !== 'error').length;
   const avg = d.ideas.length ? (d.ideas.reduce((s, i) => s + (Number(i.skor) || 0), 0) / d.ideas.length).toFixed(1) : '-';
-  renderStats([[d.ideas.length, 'ide hasil riset hari ini'], [d.ideas.filter((i) => i.skor >= 8).length, 'ide skor 8+ (layak dites)'], [avg, 'rata-rata skor ide'], [accCount, 'ide udah di-ACC']]);
+  renderStats([[d.ideas.length, 'ide di tanggal ini'], [d.ideas.filter((i) => i.skor >= 8).length, 'ide skor 8+ (layak dites)'], [avg, 'rata-rata skor ide'], [accCount, 'ide udah di-ACC']]);
   const prefixes = [...new Set(d.ideas.map((i) => i.kode.replace(/\d+$/, '')))];
   $('#nicheChips').innerHTML = ['ALL', ...prefixes].map((p) => `<button class="chip ${p === nicheFilter ? 'active' : ''}" data-p="${p}">${p === 'ALL' ? 'Semua' : p + ' · ' + (NICHE[p] || '')}</button>`).join('');
   $$('#nicheChips .chip').forEach((c) => (c.onclick = () => { nicheFilter = c.dataset.p; renderIdeas(); }));
@@ -214,18 +236,21 @@ async function doAcc(kode) {
 const linkRow = (icon, label, url) => url
   ? `<div class="lrow"><span>${icon}</span><div class="lt"><b>${label}</b><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url.replace(/^https?:\/\//, ''))}</a></div><button class="btn sm" data-copy="${esc(url)}">Copy</button><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buka</a></div>`
   : `<div class="lrow off"><span>${icon}</span><div class="lt"><b>${label}</b><small class="muted">belum ada</small></div></div>`;
+const outOpen = new Set();
 async function loadOutput() {
   const list = await api('/api/output');
   const box = $('#outputList');
   if (!list.length) { box.innerHTML = '<div class="card"><b>Belum ada output.</b><p class="muted" style="margin:6px 0 0">ACC ide dulu di tab Ide, hasilnya muncul di sini.</p></div>'; return; }
+  $$('details.out', box).forEach((d) => (d.open ? outOpen.add(d.dataset.path) : outOpen.delete(d.dataset.path)));
   box.innerHTML = list.map((p) => {
     const sc = p.scalev || {};
     const running = p.job && (p.job.status === 'running' || p.job.status === 'queued');
     const price = (p.produk && p.produk.harga) || (p.idea && p.idea.harga);
     const fileBtn = (k, icon, label) => p.files[k] ? `<button class="olink" data-file="${esc(p.files[k])}"><span>${icon}</span><b>${label}</b><small>${esc(p.files[k].split('/').pop())}</small></button>` : `<div class="olink off"><span>${icon}</span><b>${label}</b><small>${running ? 'lagi dibikin…' : 'belum ada'}</small></div>`;
     const scBadge = sc.lp_url ? `<span class="tag-acc done">LP live</span>` : running ? `<span class="tag-acc running">⏳ diproses</span>` : `<span class="tag-acc error">Belum di Scalev</span>`;
-    return `<div class="out">
-      <div class="out-h"><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? esc(p.idea.kode) + ' · ' : ''}<span class="hl">${price ? rp(price) : ''}</span>${p.produk && p.produk.order_bump ? ` · bump ${rp(p.produk.order_bump.harga)}` : ''}</small></div>${scBadge}<button class="iconbtn" title="Hapus output" data-delout="${esc(p.path)}">🗑</button></div>
+    return `<details class="out" data-path="${esc(p.path)}" ${outOpen.has(p.path) ? 'open' : ''}>
+      <summary class="out-h"><span class="chev">›</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? esc(p.idea.kode) + ' · ' : ''}<span class="hl">${price ? rp(price) : ''}</span>${p.produk && p.produk.order_bump ? ` · bump ${rp(p.produk.order_bump.harga)}` : ''}</small></div>${scBadge}</summary>
+      <div class="out-b">
       <div class="scalev">
         <p class="eyebrow">Scalev</p>
         ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link akses produk', (p.akses && p.akses.produk.url) || sc.produk_url)}${p.akses && p.akses.order_bump ? linkRow('🎁', 'Link akses order bump', p.akses.order_bump.url) : ''}
@@ -244,7 +269,7 @@ async function loadOutput() {
       </div>
       <details class="allfiles"><summary>Semua file di folder</summary><div class="folders">${treeRows(p.tree)}</div></details>
       <div class="job-actions">${running ? `<button class="btn sm danger" data-cancel-out="${p.job.id}">✕ Cancel proses</button>` : ''}<button class="btn sm ghost-danger" data-delout="${esc(p.path)}">🗑 Hapus output ini</button></div>
-    </div>`;
+    </div></details>`;
   }).join('');
   $$('[data-file]', box).forEach((b) => (b.onclick = () => openFile(b.dataset.file)));
   $$('.file', box).forEach((f) => (f.onclick = () => f.dataset.path && openFile(f.dataset.path)));
@@ -254,7 +279,8 @@ async function loadOutput() {
     if (!confirm('Cancel proses produk ini?')) return;
     try { await api(`/api/jobs/${b.dataset.cancelOut}/cancel`, { method: 'POST' }); toast('Dibatalin'); loadStatus(); setTimeout(loadOutput, 800); } catch (e) { toast(e.message); }
   }));
-  $$('[data-delout]', box).forEach((b) => (b.onclick = async () => {
+  $$('[data-delout]', box).forEach((b) => (b.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();
     if (!confirm('Hapus output ini?\n\n• Folder produk dipindah ke Trash Mac (masih bisa dikembalikan)\n• File produk di GitHub ikut dihapus (link akses mati)\n• Produk/LP di Scalev NGGAK ikut kehapus, hapus manual di Scalev kalau perlu')) return;
     try { await api('/api/output/delete', { method: 'POST', body: { folder: b.dataset.delout } }); toast('Output dihapus'); loadOutput(); loadStatus(); } catch (e) { toast(e.message); }
   }));
@@ -360,11 +386,18 @@ function connectEvents() {
         if (currentTab === 'ide') loadRisetList();
         if (currentTab === 'output') loadOutput();
       }
+    } else if (ev.kind === 'jobprogress') {
+      const j = status.jobs.find((x) => x.id === ev.id);
+      if (j) {
+        const st = ev.step && j.steps && j.steps.find((x) => x.key === ev.step);
+        if (st) st.progress = ev.text; else j.progress = ev.text;
+        if (currentTab === 'antrian') renderJobs();
+      }
     } else if (ev.kind === 'joblog') {
       const j = status.jobs.find((x) => x.id === ev.id);
       if (j) {
-        j.log = [...(j.log || []), ev.line].slice(-40);
-        const st = ev.step && j.steps && j.steps.find((x) => x.key === ev.step); if (st) st.log = [...(st.log || []), ev.line].slice(-8);
+        j.log = [...(j.log || []), ev.line].slice(-40); j.progress = '';
+        const st = ev.step && j.steps && j.steps.find((x) => x.key === ev.step); if (st) { st.log = [...(st.log || []), ev.line].slice(-8); st.progress = ''; }
         if (currentTab === 'antrian') renderJobs();
       }
     } else if (ev.kind === 'chat' && ev.id === chatId) {
