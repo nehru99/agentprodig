@@ -42,12 +42,27 @@ async function loadStatus() {
   status = await api('/api/status');
   $('#hostName').textContent = status.host;
   $('#statusSub').textContent = `Riset otomatis tiap ${status.schedule} WIB · ${status.ideaCount} ide · output: ${status.outputDir}${status.outputOk ? '' : ' ⚠️ drive nggak ketemu'}`;
-  $('#ideSub').textContent = `Riset otomatis tiap jam ${status.schedule} WIB · ${status.ideaCount} ide/hari`;
+  $('#ideSub').textContent = `Riset otomatis tiap jam ${status.schedule} WIB, ${status.ideaCount} ide per hari. Pilih satu, tap ACC, sisanya agent yang kerjain.`;
+  $('#sideFoot').innerHTML = `Jadwal riset <b class="hl">${status.schedule} WIB</b><br>${status.outputOk ? 'Drive Data terhubung' : '⚠️ Drive Data nggak ketemu'}`;
   renderJobs(); renderBanner();
 }
+// countdown ke riset berikutnya (WIB)
+function tickCountdown() {
+  if (!status.schedule) return;
+  const [h, m] = status.schedule.split(':').map(Number);
+  const now = new Date();
+  const wib = new Date(now.getTime() + (now.getTimezoneOffset() + 420) * 60000);
+  const next = new Date(wib); next.setHours(h, m, 0, 0);
+  if (next <= wib) next.setDate(next.getDate() + 1);
+  const d = Math.floor((next - wib) / 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  $('#nextRiset').textContent = `${pad(Math.floor(d / 3600))}:${pad(Math.floor(d / 60) % 60)}:${pad(d % 60)}`;
+}
+setInterval(tickCountdown, 1000);
+
 function renderJobs() {
   $('#jobList').innerHTML = status.jobs.length ? status.jobs.map((j) => `
-    <div class="job" id="job-${j.id}">
+    <div class="job ${j.status}" id="job-${j.id}">
       <div class="h"><b>${esc(j.title)}</b><span class="st ${j.status}">${{ queued: 'antre', running: 'jalan…', done: 'selesai', error: 'gagal' }[j.status]}</span></div>
       <small class="muted">${new Date(j.created).toLocaleString('id-ID')}${j.source ? ' · ' + esc(j.source) : ''}${j.cost ? ' · $' + j.cost.toFixed(2) : ''}</small>
       ${j.log && j.log.length ? `<div class="joblog">${esc(j.log.join('\n'))}</div>` : ''}
@@ -59,8 +74,12 @@ function renderBanner() {
   const b = $('#runningBanner');
   if (run) { b.innerHTML = `<div class="spin"></div><span>${esc(run.title)} — ${run.status === 'running' ? 'lagi dikerjain' : 'antre'}… (bisa 10–30 menit)</span>`; b.classList.remove('hidden'); }
   else b.classList.add('hidden');
-  $('#runRiset').disabled = !!status.jobs.find((j) => j.type === 'riset' && (j.status === 'running' || j.status === 'queued'));
+  const risetBusy = !!status.jobs.find((j) => j.type === 'riset' && (j.status === 'running' || j.status === 'queued'));
+  $('#runRiset').disabled = risetBusy; $('#promoRun').disabled = risetBusy;
+  $('#promoRun').textContent = risetBusy ? 'Lagi riset…' : 'Riset sekarang';
+  tickCountdown();
 }
+$('#promoRun').onclick = () => $('#runRiset').click();
 $('#runRiset').onclick = async () => {
   if (!confirm('Mulai riset ide sekarang? Prosesnya bisa 10–30 menit.')) return;
   await api('/api/riset/run', { method: 'POST' }); toast('Riset dimulai'); loadStatus();
@@ -78,21 +97,27 @@ async function loadRisetList() {
 $('#dateSel').onchange = (e) => loadRiset(e.target.value);
 async function loadRiset(date) { risetData = await api('/api/riset/' + date); renderIdeas(); }
 
+function renderStats(items) { $('#stats').innerHTML = items.map(([n, l]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join(''); }
 function renderIdeas() {
   const d = risetData && risetData.data;
   const list = $('#ideList'), mdBox = $('#ideMd');
   $('#ideCtx').classList.toggle('hidden', !(d && d.konteks_kalender));
   if (d && d.konteks_kalender) $('#ideCtx').innerHTML = `📅 ${esc(d.konteks_kalender)}`;
   if (!d) {
-    $('#top3').classList.add('hidden'); $('#nicheChips').innerHTML = '';
+    $('#top3wrap').classList.add('hidden'); $('#nicheChips').innerHTML = '';
+    renderStats([['0', 'ide hari ini'], [status.ideaCount || 30, 'ide tiap riset'], [status.schedule || '10:00', 'jadwal riset (WIB)'], ['4', 'aset per produk ACC']]);
     list.innerHTML = risetData && risetData.md ? '' : '<div class="card muted">Belum ada ide. Tunggu jadwal jam 10 pagi, atau tap <b>Riset sekarang</b>.</div>';
     mdBox.classList.toggle('hidden', !(risetData && risetData.md)); if (risetData && risetData.md) mdBox.innerHTML = md(risetData.md);
     return;
   }
   mdBox.classList.add('hidden');
   const t3 = d.top3 || [];
-  $('#top3').classList.toggle('hidden', !t3.length);
-  $('#top3').innerHTML = t3.map((t, i) => `<div class="t"><b>TOP ${i + 1} · ${esc(t.kode)}</b><p>${esc(t.alasan)}</p></div>`).join('');
+  const byKode = Object.fromEntries(d.ideas.map((i) => [i.kode, i]));
+  $('#top3wrap').classList.toggle('hidden', !t3.length);
+  $('#top3').innerHTML = t3.map((t, i) => `<div class="t"><span class="rank">#${i + 1} · ${esc(t.kode)}</span><h4>${esc(byKode[t.kode] ? byKode[t.kode].nama : t.kode)}</h4><p>${esc(t.alasan)}</p></div>`).join('');
+  const accCount = Object.values(risetData.acc || {}).filter((a) => a.status !== 'error').length;
+  const avg = d.ideas.length ? (d.ideas.reduce((s, i) => s + (Number(i.skor) || 0), 0) / d.ideas.length).toFixed(1) : '-';
+  renderStats([[d.ideas.length, 'ide hasil riset hari ini'], [d.ideas.filter((i) => i.skor >= 8).length, 'ide skor 8+ (layak dites)'], [avg, 'rata-rata skor ide'], [accCount, 'ide udah di-ACC']]);
   const prefixes = [...new Set(d.ideas.map((i) => i.kode.replace(/\d+$/, '')))];
   $('#nicheChips').innerHTML = ['ALL', ...prefixes].map((p) => `<button class="chip ${p === nicheFilter ? 'active' : ''}" data-p="${p}">${p === 'ALL' ? 'Semua' : p + ' · ' + (NICHE[p] || '')}</button>`).join('');
   $$('#nicheChips .chip').forEach((c) => (c.onclick = () => { nicheFilter = c.dataset.p; renderIdeas(); }));
@@ -103,14 +128,16 @@ function renderIdeas() {
     const action = a
       ? `<span class="tag-acc ${a.status}">${{ running: '⏳ lagi dibikin', done: '✅ udah jadi', error: '⚠️ gagal' }[a.status]}</span>
          ${a.status === 'error' ? `<button class="btn sm primary" data-acc="${i.kode}">Coba lagi</button>` : `<button class="btn sm" data-go="produk">Lihat folder</button>`}`
-      : `<button class="btn sm primary" data-acc="${i.kode}">ACC ide ini</button>`;
+      : `<button class="btn primary" data-acc="${i.kode}">ACC ide ini <span>→</span></button>`;
     return `<div class="idea ${i.terbaik ? 'best' : ''} ${i.skor_rendah ? 'low' : ''}">
       <div class="h"><span class="kode">${esc(i.kode)}</span><h3>${i.terbaik ? '⭐ ' : ''}${esc(i.nama)}</h3><span class="score ${sc}">${esc(i.skor)}/10</span></div>
-      <div class="meta"><span>${rp(i.harga)}</span><span>${esc(i.format)}</span><span>CPA ${rp(i.target_cpa)}</span><span>Max CPC ${rp(i.max_cpc)}</span></div>
-      <p><span class="lbl">Target</span><br>${esc(i.target)}</p>
-      <p><span class="lbl">Kenapa sekarang</span><br>${esc(i.kenapa_sekarang)}</p>
-      <p><span class="lbl">Bukti demand</span><br>${esc(i.bukti)}</p>
-      ${i.kenapa_beli ? `<p><span class="lbl">Kenapa harus beli</span><br>${esc(i.kenapa_beli)}</p>` : ''}
+      <div class="meta"><span class="price">${rp(i.harga)}</span><span>${esc(i.format)}</span><span>CPA ${rp(i.target_cpa)}</span><span>Max CPC ${rp(i.max_cpc)}</span></div>
+      <ul class="checks">
+        <li><span><b>Target:</b> ${esc(i.target)}</span></li>
+        <li><span><b>Kenapa sekarang:</b> ${esc(i.kenapa_sekarang)}</span></li>
+        <li><span><b>Bukti demand:</b> ${esc(i.bukti)}</span></li>
+        ${i.kenapa_beli ? `<li><span><b>Kenapa harus beli:</b> ${esc(i.kenapa_beli)}</span></li>` : ''}
+      </ul>
       ${i.skor_rendah ? '<p class="muted">⚠️ skor rendah, nggak disaranin dites</p>' : ''}
       <div class="actions">${action}</div>
     </div>`;
@@ -127,20 +154,21 @@ async function doAcc(kode) {
 
 // ---------- produk ----------
 const FOLDER_ICON = { '1-Produk': '📘', '2-Landing Page': '🌐', '3-Konten Iklan': '🎬', '4-Prompt Custom GPT': '🤖' };
+const FOLDER_LBL = { '1-Produk': 'Aset 1', '2-Landing Page': 'Aset 2', '3-Konten Iklan': 'Aset 3', '4-Prompt Custom GPT': 'Aset 4' };
 async function loadProduk() {
   const list = await api('/api/produk');
   const box = $('#produkList');
-  if (!list.length) { box.innerHTML = '<div class="card muted">Belum ada produk. ACC ide dulu di tab Ide.</div>'; return; }
+  if (!list.length) { box.innerHTML = '<div class="card"><b>Belum ada produk.</b><p class="muted" style="margin:6px 0 0">ACC ide dulu di tab Ide, nanti foldernya muncul di sini.</p></div>'; return; }
   const open = new Set(JSON.parse(localStorage.vo_open || '[]'));
   box.innerHTML = list.map((p) => {
     const rootFiles = p.tree.filter((f) => !f.dir);
     const dirs = p.tree.filter((f) => f.dir);
     const st = p.status === 'running' ? '<span class="tag-acc running">⏳ lagi dibikin</span>' : p.status === 'error' ? '<span class="tag-acc error">⚠️ gagal</span>' : '';
     return `<details class="produk" data-p="${esc(p.path)}" ${open.has(p.path) ? 'open' : ''}>
-      <summary><span style="font-size:22px">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? `${esc(p.idea.kode)} · ${rp(p.idea.harga)} · ${esc(p.idea.format || '')}` : ''}</small></div>${st}</summary>
+      <summary><span class="pico">📦</span><div class="t"><b>${esc(p.name)}</b><small class="muted">${p.idea ? `${esc(p.idea.kode)} · <span class="hl">${rp(p.idea.harga)}</span> · ${esc(p.idea.format || '')}` : ''}</small></div>${st}<span class="chev">›</span></summary>
       <div class="folders">
-        ${rootFiles.length ? `<div class="folder"><h4>📄 Ringkasan</h4>${rootFiles.map(fileRow).join('')}</div>` : ''}
-        ${dirs.map((d) => `<div class="folder"><h4>${FOLDER_ICON[d.name] || '📁'} ${esc(d.name)}</h4>${treeRows(d.children) || '<small class="muted">kosong</small>'}</div>`).join('')}
+        ${rootFiles.length ? `<div class="folder"><h4>Mulai di sini<b>📄 Ringkasan</b></h4>${rootFiles.map(fileRow).join('')}</div>` : ''}
+        ${dirs.map((d) => `<div class="folder"><h4>${FOLDER_LBL[d.name] || 'Folder'}<b>${FOLDER_ICON[d.name] || '📁'} ${esc(d.name.replace(/^\d-/, ''))}</b></h4>${treeRows(d.children) || '<small class="muted">masih dibikin…</small>'}</div>`).join('')}
       </div></details>`;
   }).join('');
   $$('.produk', box).forEach((d) => d.addEventListener('toggle', () => {
@@ -200,14 +228,17 @@ async function openChat(id) {
 $('#chatBack').onclick = () => $('.chat-wrap').classList.remove('in-chat');
 $('#newChat').onclick = async () => { const c = await api('/api/chats', { method: 'POST' }); await openChat(c.id); $('#msgInput').focus(); };
 
+const SUGGEST = ['ACC K2', 'CEK', 'Bikinin 5 hook baru buat produk terakhir', 'Ide mana yang paling cuan hari ini?'];
+const emptyChat = () => `<div class="empty"><p class="eyebrow center">Nyambung ke Claude Code di Mac</p><h3>Tanya apa aja ke <span class="hl">agent lo.</span></h3><p class="muted">Pakai skill virtual-office-nehruw, hasilnya sama kayak di Claude Code.</p><div class="suggest">${SUGGEST.map((t) => `<button class="chip" data-suggest="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
 function renderMsgs() {
   const box = $('#msgs');
-  if (!chatData) { $('#chatTitle').textContent = 'Pilih / buat chat'; return; }
+  if (!chatData) { $('#chatTitle').textContent = 'Pilih / buat chat'; box.innerHTML = emptyChat(); $$('[data-suggest]', box).forEach((b) => (b.onclick = () => { input.value = b.dataset.suggest; input.focus(); })); return; }
   const items = chatData.messages.map((m) => m.role === 'user'
     ? `<div class="msg user">${esc(m.text)}</div>`
     : `<div class="msg assistant ${m.error ? 'error' : ''}">${m.tools && m.tools.length ? `<details class="tools"><summary>🔧 ${m.tools.length} langkah</summary>${m.tools.map((t) => `<div>${esc(t)}</div>`).join('')}</details>` : ''}<div class="md">${md(m.text)}</div></div>`);
   if (live) items.push(`<div class="msg assistant">${live.tools.length ? `<div class="tools">${live.tools.slice(-4).map((t) => `<div>🔧 ${esc(t)}</div>`).join('')}</div>` : ''}<div class="md">${live.text ? md(live.text) : '<div class="row muted"><div class="spin"></div> mikir…</div>'}</div></div>`);
-  box.innerHTML = items.join('') || `<div class="empty"><p>Tanya apa aja ke Virtual Office.</p><p class="muted">Contoh: <code>ACC K2</code> · <code>CEK</code> + angka iklan · <code>bikinin 5 hook lagi buat produk X</code></p></div>`;
+  box.innerHTML = items.join('') || emptyChat();
+  $$('[data-suggest]', box).forEach((b) => (b.onclick = () => { input.value = b.dataset.suggest; input.focus(); }));
   box.scrollTop = box.scrollHeight;
   $('#sendBtn').disabled = !!live;
 }
