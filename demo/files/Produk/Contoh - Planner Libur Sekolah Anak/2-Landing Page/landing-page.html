@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner Libur Sekolah Anak 14 Hari (contoh)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-amber-50 text-slate-800">
+<div class="bg-slate-900 text-white text-center text-xs py-2">CONTOH LANDING PAGE DEMO · Promo berakhir dalam <b id="cd">--:--:--</b></div>
+<main class="max-w-md mx-auto px-5 pb-28">
+  <section class="pt-10 text-center">
+    <p class="text-xs font-bold tracking-widest text-orange-600">UNTUK ORTU ANAK TK–SD</p>
+    <h1 class="text-3xl font-extrabold mt-3 leading-tight">Libur 14 hari, anak sibuk main <span class="text-orange-600">tanpa gadget seharian.</span></h1>
+    <p class="mt-4 text-slate-600">Planner printable berisi 14 kegiatan harian siap pakai. Tinggal print, tempel di kulkas, jalan.</p>
+    <a href="#order" class="mt-6 inline-block w-full bg-orange-600 text-white font-bold py-4 rounded-xl">Pesan Sekarang · Rp99.000</a>
+  </section>
+  <section class="mt-12">
+    <h2 class="text-xl font-extrabold">Kenal situasi ini?</h2>
+    <ul class="mt-4 space-y-3 text-slate-700">
+      <li>😩 Hari ke-3 libur, anak udah bosen.</li>
+      <li>📱 Ujung-ujungnya HP lagi, HP lagi.</li>
+      <li>🧠 Mau bikin kegiatan, tapi nggak sempat mikir.</li>
+    </ul>
+  </section>
+  <section class="mt-12 bg-white rounded-2xl p-5 shadow-sm">
+    <h2 class="text-xl font-extrabold">Isi paketnya</h2>
+    <ul class="mt-4 space-y-2">
+      <li>✅ Jadwal libur 14 hari (pagi–sore)</li>
+      <li>✅ 14 lembar kegiatan printable</li>
+      <li>✅ Checklist harian + lembar reward</li>
+      <li>✅ Panduan singkat buat ortu</li>
+    </ul>
+    <p class="mt-4 text-sm text-slate-500">[testimoni asli]</p>
+  </section>
+  <section class="mt-12 text-center">
+    <p class="text-slate-500 line-through">Rp149.000</p>
+    <p class="text-4xl font-extrabold text-orange-600">Rp99.000</p>
+  </section>
+  <section id="order" class="mt-10 bg-white rounded-2xl p-5 shadow-sm">
+    <h2 class="text-xl font-extrabold">Form Pemesanan</h2>
+    <p class="text-xs text-slate-500 mt-1">(Di Scalev, bagian ini diganti form checkout asli.)</p>
+    <form class="mt-4 space-y-3" onsubmit="event.preventDefault();alert('Contoh demo')">
+      <input class="w-full border rounded-lg p-3" placeholder="Nama">
+      <input class="w-full border rounded-lg p-3" placeholder="Email">
+      <input class="w-full border rounded-lg p-3" placeholder="No. HP">
+      <button class="w-full bg-orange-600 text-white font-bold py-4 rounded-xl">Beli Sekarang</button>
+    </form>
+  </section>
+</main>
+<a href="#order" class="fixed bottom-4 left-4 right-4 max-w-md mx-auto bg-orange-600 text-white font-bold py-4 rounded-xl text-center shadow-lg">Pesan Sekarang</a>
+<script>
+const k='lp_demo_end';let end=+localStorage.getItem(k);if(!end||end<Date.now()){end=Date.now()+864e5;localStorage.setItem(k,end)}
+setInterval(()=>{const d=Math.max(0,end-Date.now())/1e3|0,p=n=>String(n).padStart(2,'0');document.getElementById('cd').textContent=`${p(d/3600|0)}:${p(d/60%60|0)}:${p(d%60)}`},1000);
+</script>
+</body>
+</html>

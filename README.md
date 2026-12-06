@@ -4,6 +4,16 @@ Web app + PWA buat ngontrol agent produk digital (Meta Ads Rp50rb/hari) dari HP.
 Server jalan di Mac dan pakai **Claude Code** (`claude -p`) + skill `virtual-office-nehruw`,
 jadi hasilnya sama kayak ngobrol langsung di Claude Code.
 
+### 👉 [Coba demo live](https://nehru99.github.io/agentprodig/)
+Demo pakai **data contoh** (bukan riset asli) dan nggak nyambung ke Claude. Semua tombol bisa diklik:
+pilih ide, ACC, buka folder produk, preview landing page, chat.
+
+| Ide hari ini | Folder produk | Chat agent | Preview LP |
+|---|---|---|---|
+| ![Ide](docs/screenshots/mobile-ide.png) | ![Produk](docs/screenshots/mobile-produk.png) | ![Chat](docs/screenshots/mobile-chat.png) | ![LP](docs/screenshots/mobile-lp.png) |
+
+![Desktop](docs/screenshots/desktop-ide.png)
+
 ## Fitur
 - **Riset otomatis tiap jam 10:00 WIB**: 30 ide (4 ide untuk P/AI/K/B/T/O, 3 ide untuk C/G), lengkap skor, CPA, Max CPC, ⭐ terbaik, dan TOP 3.
   Kalau jam 10 Mac lagi mati/tidur, riset jalan otomatis begitu Mac nyala lagi (catch-up).
@@ -43,6 +53,9 @@ Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lal
   3. Buka URL itu di HP → Share → **Add to Home Screen**. HTTPS bikin PWA bisa ter-install penuh.
 - Biar riset jam 10 tetap jalan walau Mac lagi tidur:
   `sudo pmset repeat wakeorpoweron MTWRFSU 09:55:00` (Mac harus dicolok charger).
+
+## Update demo
+`bash scripts/deploy-demo.sh`: build `public/` + `demo/` (mock API & file contoh) lalu push ke branch `gh-pages`.
 
 ## Catatan
 - Upload ke Scalev & bikin campaign di Ads Manager butuh Chrome, jadi **nggak** dikerjain otomatis. Checklist-nya ada di `RINGKASAN.md`; jalanin lewat Claude Code di Mac.

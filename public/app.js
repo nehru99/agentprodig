@@ -183,10 +183,10 @@ const treeRows = (items) => items.map((f) => (f.dir ? `<div class="file" style="
 
 let viewerText = '';
 async function openFile(p) {
-  const url = '/api/file?path=' + encodeURIComponent(p);
+  const url = window.VO_FILE_URL ? window.VO_FILE_URL(p) : '/api/file?path=' + encodeURIComponent(p);
   const name = p.split('/').pop();
   $('#viewerTitle').textContent = name;
-  $('#viewerOpen').href = url; $('#viewerDl').href = url + '&download=1';
+  $('#viewerOpen').href = url; $('#viewerDl').href = window.VO_FILE_URL ? url : url + '&download=1'; $('#viewerDl').setAttribute('download', name);
   const body = $('#viewerBody'); body.className = 'viewer-body'; body.innerHTML = '<div class="spin"></div>';
   $('#viewer').classList.remove('hidden');
   viewerText = '';
@@ -329,6 +329,6 @@ $('#installX').onclick = () => { localStorage.vo_install_x = Date.now() + 3 * 86
 // iOS & HTTP lokal nggak punya prompt otomatis -> tampilkan banner manual
 setTimeout(() => { if (!deferredPrompt && !$('#app').classList.contains('hidden')) showInstallBar(); }, 2500);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').classList.contains('hidden')) { loadStatus(); setTab(currentTab); } });
 boot();
