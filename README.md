@@ -1,0 +1,48 @@
+# agentprodig — Virtual Office @nehruw
+
+Web app + PWA buat ngontrol agent produk digital (Meta Ads Rp50rb/hari) dari HP.
+Server jalan di Mac dan pakai **Claude Code** (`claude -p`) + skill `virtual-office-nehruw`,
+jadi hasilnya sama kayak ngobrol langsung di Claude Code.
+
+## Fitur
+- **Riset otomatis tiap jam 10:00 WIB**: 30 ide (4 ide untuk P/AI/K/B/T/O, 3 ide untuk C/G), lengkap skor, CPA, Max CPC, ⭐ terbaik, dan TOP 3.
+  Kalau jam 10 Mac lagi mati/tidur, riset jalan otomatis begitu Mac nyala lagi (catch-up).
+- **Tap ACC**: agent bikin folder `Produk/<Nama Produk>/` berisi:
+  - `1-Produk/` produk jadi + `Order Bump/`
+  - `2-Landing Page/landing-page.html` (Scalev HTML Mode, form pemesanan, tanpa WA)
+  - `3-Konten Iklan/Creative Iklan <nama>.md` (brief, 10 hook, 3 script, primary text, headline, ide gambar, batch 1 & 2)
+  - `4-Prompt Custom GPT/` (Instructions, Conversation Starters, Knowledge) buat bikin konten iklan di ChatGPT: beda angle ala Andromeda, ngejar CTR tinggi
+  - `RINGKASAN.md` + checklist yang tinggal kamu kerjain (upload Scalev, campaign PAUSED, Publish)
+- **Chat** langsung ke Claude Code di Mac (riwayat tersimpan, bisa `ACC K2`, `CEK` + angka iklan, revisi, dll).
+- **Viewer file**: preview landing page, baca markdown, copy, download, semua dari HP.
+- Responsive (HP/tablet/desktop), bisa di-install sebagai PWA.
+
+## Struktur output
+```
+/Volumes/Data/!Agent Prodig 50k Sehari/
+├── Riset Harian/2026-12-07/{ide.json, ide.md}
+└── Produk/<Nama Produk>/{1-Produk, 2-Landing Page, 3-Konten Iklan, 4-Prompt Custom GPT, RINGKASAN.md}
+```
+
+## Setup (sekali)
+```bash
+npm install
+bash scripts/install-skill.sh "/Volumes/Data/!Agent Prodig 50k Sehari/virtual-office-nehruw.zip"
+bash scripts/install-launchd.sh     # auto-start tiap Mac login
+```
+PIN login ada di `data/config.json` (field `pin`, dibuat otomatis, nggak ikut ke git).
+Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lalu restart:
+`launchctl kickstart -k gui/$(id -u)/com.nehruw.virtualoffice`
+
+## Akses dari HP
+- **Satu WiFi sama Mac:** buka `http://<IP-Mac>:8787` (IP-nya ada di `data/server.log`).
+- **Dari mana aja (disarankan): Tailscale**
+  1. Install Tailscale di Mac dan HP, login pakai akun yang sama.
+  2. Di Mac: `tailscale serve --bg 8787`, nanti dapat URL `https://<nama-mac>.<tailnet>.ts.net`.
+  3. Buka URL itu di HP → Share → **Add to Home Screen**. HTTPS bikin PWA bisa ter-install penuh.
+- Biar riset jam 10 tetap jalan walau Mac lagi tidur:
+  `sudo pmset repeat wakeorpoweron MTWRFSU 09:55:00` (Mac harus dicolok charger).
+
+## Catatan
+- Upload ke Scalev & bikin campaign di Ads Manager butuh Chrome, jadi **nggak** dikerjain otomatis. Checklist-nya ada di `RINGKASAN.md`; jalanin lewat Claude Code di Mac.
+- Tiap riset/ACC/chat pakai kuota Claude Code kamu.

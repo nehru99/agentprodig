@@ -1,0 +1,260 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const os = require('os');
+const cron = require('node-cron');
+const config = require('./lib/config');
+const claude = require('./lib/claude');
+const { risetPrompt, accPrompt } = require('./lib/prompts');
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+
+// ---------- state ----------
+const STATE_FILE = path.join(config.DATA_DIR, 'state.json');
+const CHATS_DIR = path.join(config.DATA_DIR, 'chats');
+fs.mkdirSync(CHATS_DIR, { recursive: true });
+let state = { jobs: [], acc: {} };
+try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
+// job yang "running" saat server mati dianggap gagal
+state.jobs.forEach((j) => { if (j.status === 'running' || j.status === 'queued') { j.status = 'error'; j.result = (j.result || '') + '\n(Server restart saat job jalan)'; } });
+const saveState = () => { state.jobs = state.jobs.slice(-100); fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2)); };
+saveState();
+
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: config.timezone }).format(new Date());
+const nowHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: config.timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+
+// ---------- auth (PIN -> cookie) ----------
+const sign = (v) => crypto.createHmac('sha256', config.secret).update(v).digest('hex');
+const TOKEN = sign('vo-auth-' + config.pin);
+function authed(req) {
+  const m = (req.headers.cookie || '').match(/vo_token=([a-f0-9]+)/);
+  return m && m[1] === TOKEN;
+}
+app.post('/api/login', (req, res) => {
+  if (String(req.body.pin || '') !== String(config.pin)) return res.status(401).json({ error: 'PIN salah' });
+  res.setHeader('Set-Cookie', `vo_token=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+  res.json({ ok: true });
+});
+app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'login' })));
+
+// ---------- SSE ----------
+const clients = new Set();
+app.get('/api/events', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 3000\n\n');
+  clients.add(res);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => { clearInterval(ping); clients.delete(res); });
+});
+const broadcast = (data) => { const s = `data: ${JSON.stringify(data)}\n\n`; clients.forEach((c) => c.write(s)); };
+
+// ---------- job queue (riset & ACC jalan satu-satu) ----------
+const queue = [];
+let busy = false;
+function addJob(job) {
+  job.id = crypto.randomUUID();
+  job.status = 'queued';
+  job.created = new Date().toISOString();
+  job.log = [];
+  state.jobs.push(job); saveState();
+  queue.push(job);
+  broadcast({ kind: 'job', job: publicJob(job) });
+  pump();
+  return job;
+}
+const publicJob = (j) => ({ ...j, log: j.log.slice(-40) });
+async function pump() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const job = queue.shift();
+  job.status = 'running'; job.started = new Date().toISOString(); saveState();
+  broadcast({ kind: 'job', job: publicJob(job) });
+  try {
+    const r = await claude.run({
+      prompt: job.prompt,
+      onEvent: (e) => {
+        if (e.type === 'tool') { job.log.push(`🔧 ${e.name} ${e.input}`); broadcast({ kind: 'joblog', id: job.id, line: `🔧 ${e.name} ${e.input}` }); }
+      },
+    });
+    job.result = r.text; job.cost = r.cost; job.sessionId = r.sessionId;
+    job.status = r.isError ? 'error' : 'done';
+    if (job.type === 'acc' && !r.isError) state.acc[job.accKey] = { ...state.acc[job.accKey], status: 'done' };
+    if (job.type === 'acc' && r.isError) state.acc[job.accKey] = { ...state.acc[job.accKey], status: 'error' };
+  } catch (e) {
+    job.status = 'error'; job.result = String(e);
+  }
+  job.finished = new Date().toISOString();
+  saveState();
+  broadcast({ kind: 'job', job: publicJob(job) });
+  busy = false;
+  pump();
+}
+
+// Jangan pernah bikin folder kalau drive Data belum ke-mount (biar nggak nyampah di /Volumes).
+const outputReady = () => fs.existsSync(config.outputDir);
+
+function startRiset(date = today(), source = 'manual') {
+  if (!outputReady()) return { status: 'error', title: 'Drive output belum ke-mount', result: config.outputDir, log: [] };
+  const running = state.jobs.find((j) => j.type === 'riset' && j.date === date && (j.status === 'running' || j.status === 'queued'));
+  if (running) return running;
+  fs.mkdirSync(path.join(config.RISET_DIR, date), { recursive: true });
+  return addJob({ type: 'riset', date, source, title: `Riset ${config.ideaCount} ide · ${date}`, prompt: risetPrompt(date) });
+}
+
+// ---------- jadwal harian ----------
+const [H, M] = config.scheduleTime.split(':').map(Number);
+if (!config.noSchedule) cron.schedule(`${M} ${H} * * *`, () => startRiset(today(), 'jadwal'), { timezone: config.timezone });
+// Catch-up: kalau Mac baru nyala/bangun setelah jam jadwal dan riset hari ini belum ada, jalankan.
+if (!config.noSchedule) setInterval(() => {
+  const d = today();
+  if (nowHM() < config.scheduleTime) return;
+  if (fs.existsSync(path.join(config.RISET_DIR, d, 'ide.json'))) return;
+  if (state.jobs.some((j) => j.type === 'riset' && j.date === d)) return;
+  startRiset(d, 'catch-up');
+}, 60 * 1000);
+
+// ---------- helpers ----------
+const safeName = (s) => String(s).replace(/[\/\\:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80);
+function insideOutput(p) {
+  const r = path.resolve(config.outputDir, p);
+  return r === path.resolve(config.outputDir) || r.startsWith(path.resolve(config.outputDir) + path.sep) ? r : null;
+}
+function readJSON(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
+
+// ---------- API: status ----------
+app.get('/api/status', (req, res) => {
+  res.json({
+    today: today(), schedule: config.scheduleTime, timezone: config.timezone, ideaCount: config.ideaCount,
+    outputDir: config.outputDir, outputOk: fs.existsSync(config.outputDir),
+    busy, queue: queue.length, host: os.hostname(),
+    jobs: state.jobs.slice(-30).reverse().map(publicJob),
+  });
+});
+
+// ---------- API: riset ----------
+app.get('/api/riset', (req, res) => {
+  if (!fs.existsSync(config.RISET_DIR)) return res.json([]);
+  const days = fs.readdirSync(config.RISET_DIR).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse();
+  res.json(days.map((d) => {
+    const j = readJSON(path.join(config.RISET_DIR, d, 'ide.json'));
+    return { date: d, count: j ? (j.ideas || []).length : 0, hasJson: !!j, hasMd: fs.existsSync(path.join(config.RISET_DIR, d, 'ide.md')) };
+  }));
+});
+app.get('/api/riset/:date', (req, res) => {
+  const d = req.params.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return res.status(400).end();
+  const dir = path.join(config.RISET_DIR, d);
+  const json = readJSON(path.join(dir, 'ide.json'));
+  const md = fs.existsSync(path.join(dir, 'ide.md')) ? fs.readFileSync(path.join(dir, 'ide.md'), 'utf8') : '';
+  const acc = Object.fromEntries(Object.entries(state.acc).filter(([k]) => k.startsWith(d + ':')).map(([k, v]) => [k.split(':')[1], v]));
+  res.json({ date: d, data: json, md, acc });
+});
+app.post('/api/riset/run', (req, res) => res.json(publicJob(startRiset(today(), 'manual'))));
+
+// ---------- API: ACC ----------
+app.post('/api/acc', (req, res) => {
+  const { date, kode } = req.body;
+  const json = readJSON(path.join(config.RISET_DIR, String(date), 'ide.json'));
+  const idea = json && (json.ideas || []).find((i) => i.kode === kode);
+  if (!idea) return res.status(404).json({ error: 'Ide nggak ketemu' });
+  if (!outputReady()) return res.status(503).json({ error: 'Drive output belum ke-mount' });
+  const key = `${date}:${kode}`;
+  if (state.acc[key] && state.acc[key].status !== 'error') return res.json({ already: true, ...state.acc[key] });
+  const name = safeName(idea.nama);
+  const folder = path.join(config.PRODUK_DIR, name);
+  for (const sub of ['1-Produk/Order Bump', '2-Landing Page', '3-Konten Iklan', '4-Prompt Custom GPT']) fs.mkdirSync(path.join(folder, sub), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'ide.json'), JSON.stringify({ ...idea, riset: date }, null, 2));
+  const job = addJob({ type: 'acc', accKey: key, date, kode, title: `ACC ${kode} · ${idea.nama}`, prompt: accPrompt({ idea, date, folder }) });
+  state.acc[key] = { status: 'running', folder: path.relative(config.outputDir, folder), jobId: job.id, nama: idea.nama };
+  saveState();
+  res.json(state.acc[key]);
+});
+
+// ---------- API: produk & file ----------
+function walk(dir, base) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue;
+    const full = path.join(dir, e.name);
+    const rel = path.relative(base, full);
+    if (e.isDirectory()) out.push({ name: e.name, path: rel, dir: true, children: walk(full, base) });
+    else { const st = fs.statSync(full); out.push({ name: e.name, path: rel, size: st.size, mtime: st.mtimeMs }); }
+  }
+  return out.sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || a.name.localeCompare(b.name));
+}
+app.get('/api/produk', (req, res) => {
+  if (!fs.existsSync(config.PRODUK_DIR)) return res.json([]);
+  const list = fs.readdirSync(config.PRODUK_DIR, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => {
+    const full = path.join(config.PRODUK_DIR, e.name);
+    const idea = readJSON(path.join(full, 'ide.json'));
+    const accEntry = Object.values(state.acc).find((a) => a.folder === path.relative(config.outputDir, full));
+    return { name: e.name, path: path.relative(config.outputDir, full), idea, status: accEntry ? accEntry.status : 'done', mtime: fs.statSync(full).mtimeMs, tree: walk(full, config.outputDir) };
+  });
+  res.json(list.sort((a, b) => b.mtime - a.mtime));
+});
+app.get('/api/file', (req, res) => {
+  const p = insideOutput(String(req.query.path || ''));
+  if (!p || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return res.status(404).end();
+  if (req.query.download) return res.download(p);
+  res.sendFile(p, { dotfiles: 'allow' });
+});
+
+// ---------- API: chat ----------
+const chatFile = (id) => path.join(CHATS_DIR, id.replace(/[^a-z0-9-]/gi, '') + '.json');
+app.get('/api/chats', (req, res) => {
+  const list = fs.readdirSync(CHATS_DIR).filter((f) => f.endsWith('.json')).map((f) => readJSON(path.join(CHATS_DIR, f))).filter(Boolean)
+    .map((c) => ({ id: c.id, title: c.title, updated: c.updated, busy: !!c.busy }));
+  res.json(list.sort((a, b) => b.updated.localeCompare(a.updated)));
+});
+app.post('/api/chats', (req, res) => {
+  const c = { id: crypto.randomUUID(), title: 'Chat baru', sessionId: null, messages: [], created: new Date().toISOString(), updated: new Date().toISOString() };
+  fs.writeFileSync(chatFile(c.id), JSON.stringify(c, null, 2));
+  res.json(c);
+});
+app.get('/api/chats/:id', (req, res) => { const c = readJSON(chatFile(req.params.id)); c ? res.json(c) : res.status(404).end(); });
+app.delete('/api/chats/:id', (req, res) => { try { fs.unlinkSync(chatFile(req.params.id)); } catch {} res.json({ ok: true }); });
+
+const chatBusy = new Set();
+app.post('/api/chats/:id/message', async (req, res) => {
+  const id = req.params.id;
+  const c = readJSON(chatFile(id));
+  const text = String(req.body.text || '').trim();
+  if (!c || !text) return res.status(400).json({ error: 'chat/teks kosong' });
+  if (chatBusy.has(id)) return res.status(409).json({ error: 'Masih ngerjain pesan sebelumnya' });
+  chatBusy.add(id);
+  c.messages.push({ role: 'user', text, ts: new Date().toISOString() });
+  if (c.title === 'Chat baru') c.title = text.slice(0, 50);
+  c.busy = true; c.updated = new Date().toISOString();
+  fs.writeFileSync(chatFile(id), JSON.stringify(c, null, 2));
+  res.json({ ok: true });
+
+  const tools = [];
+  const r = await claude.run({
+    prompt: text, sessionId: c.sessionId,
+    onEvent: (e) => {
+      if (e.type === 'delta') broadcast({ kind: 'chat', id, delta: e.text });
+      if (e.type === 'text') broadcast({ kind: 'chat', id, blockEnd: true });
+      if (e.type === 'tool') { tools.push(`${e.name} ${e.input}`); broadcast({ kind: 'chat', id, tool: `${e.name} ${e.input}` }); }
+    },
+  });
+  const fresh = readJSON(chatFile(id)) || c;
+  fresh.sessionId = r.sessionId || fresh.sessionId;
+  fresh.messages.push({ role: 'assistant', text: r.text, tools, cost: r.cost, error: r.isError, ts: new Date().toISOString() });
+  fresh.busy = false; fresh.updated = new Date().toISOString();
+  fs.writeFileSync(chatFile(id), JSON.stringify(fresh, null, 2));
+  chatBusy.delete(id);
+  broadcast({ kind: 'chat', id, done: true });
+});
+
+// ---------- static ----------
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+
+app.listen(config.port, '0.0.0.0', () => {
+  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  console.log(`Virtual Office jalan di port ${config.port}`);
+  ips.forEach((ip) => console.log(`  → http://${ip}:${config.port}`));
+  console.log(`  PIN: ${config.pin} · riset harian ${config.scheduleTime} ${config.timezone}`);
+});
