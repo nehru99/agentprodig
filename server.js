@@ -156,6 +156,17 @@ async function runSteps(job) {
     if (failedCritical) { step.status = 'skipped'; continue; }
     step.status = 'running'; step.started = new Date().toISOString(); job.current = step.key;
     saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+    if (step.server === 'lpimg') { // tahap tanpa Claude: upload gambar LP ke GitHub Pages
+      const log = (line) => { step.log = [...(step.log || []), line].slice(-8); job.log = [...(job.log || []), line].slice(-40); broadcast({ kind: 'joblog', id: job.id, step: step.key, line }); };
+      try {
+        const r = await hosting.publishLpImages(job.folderAbs, log);
+        step.status = job.cancelled ? 'cancelled' : 'done';
+        step.note = r.count ? `${r.count} gambar live di ${r.url}` + (r.live ? '' : ' (Pages masih proses)') : 'Nggak ada gambar';
+      } catch (e) { step.status = job.cancelled ? 'cancelled' : 'error'; step.note = e.message; }
+      step.finished = new Date().toISOString();
+      saveState(); broadcast({ kind: 'job', job: publicJob(job) });
+      continue;
+    }
     if (step.server === 'hosting') { // tahap tanpa Claude: upload file produk ke GitHub Pages
       const log = (line) => { step.log = [...(step.log || []), line].slice(-8); job.log = [...(job.log || []), line].slice(-40); broadcast({ kind: 'joblog', id: job.id, step: step.key, line }); };
       try {
@@ -301,7 +312,9 @@ app.post('/api/scalev', (req, res) => {
   if (state.jobs.some((j) => j.folderAbs === folder && (j.status === 'running' || j.status === 'queued'))) return res.status(409).json({ error: 'Produk ini masih diproses' });
   const steps = [{ key: 'scalev', label: 'Upload ke Scalev (produk + LP checkout 1 halaman)', chrome: true, fresh: true, prompt: scalevPrompt(folder), status: 'pending', log: [] }];
   const meta = readJSON(path.join(folder, '1-Produk', 'produk.json')) || {};
-  if (!fs.existsSync(path.join(folder, '1-Produk', 'akses.json'))) steps.unshift({ key: 'hosting', label: 'Upload file produk ke GitHub (link akses)', server: 'hosting', status: 'pending', log: [] });
+  if (fs.existsSync(path.join(folder, '2-Landing Page', 'img'))) steps.unshift({ key: 'lpimg', label: 'Upload gambar LP ke GitHub', server: 'lpimg', status: 'pending', log: [] });
+  const akses = readJSON(path.join(folder, '1-Produk', 'akses.json'));
+  if (!akses || !akses.produk) steps.unshift({ key: 'hosting', label: 'Upload file produk ke GitHub (link akses)', server: 'hosting', status: 'pending', log: [] });
   const job = addJob({ type: 'scalev', format: meta.format || 'pdf', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });
   res.json(publicJob(job));
 });
