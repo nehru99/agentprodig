@@ -265,6 +265,7 @@ async function loadOutput() {
         ${fileBtn('produk', '📕', 'File produk')}
         ${fileBtn('lp', '🌐', 'File landing page')}
         ${fileBtn('iklan', '🎬', 'Konten iklan')}
+        ${fileBtn('promptVisual', '🎨', 'Prompt gambar GPT + video Flow')}
         ${fileBtn('gpt', '🤖', 'Prompt Custom GPT')}
         ${fileBtn('ringkasan', '📄', 'Ringkasan + checklist')}
       </div>
