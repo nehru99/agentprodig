@@ -299,7 +299,7 @@ app.post('/api/scalev', (req, res) => {
   const folder = insideOutput(String(req.body.folder || ''));
   if (!folder || !fs.existsSync(path.join(folder, '2-Landing Page'))) return res.status(404).json({ error: 'Folder produk nggak ketemu' });
   if (state.jobs.some((j) => j.folderAbs === folder && (j.status === 'running' || j.status === 'queued'))) return res.status(409).json({ error: 'Produk ini masih diproses' });
-  const steps = [{ key: 'scalev', label: 'Upload ke Scalev (produk + checkout + LP)', chrome: true, fresh: true, prompt: scalevPrompt(folder), status: 'pending', log: [] }];
+  const steps = [{ key: 'scalev', label: 'Upload ke Scalev (produk + LP checkout 1 halaman)', chrome: true, fresh: true, prompt: scalevPrompt(folder), status: 'pending', log: [] }];
   const meta = readJSON(path.join(folder, '1-Produk', 'produk.json')) || {};
   if (!fs.existsSync(path.join(folder, '1-Produk', 'akses.json'))) steps.unshift({ key: 'hosting', label: 'Upload file produk ke GitHub (link akses)', server: 'hosting', status: 'pending', log: [] });
   const job = addJob({ type: 'scalev', format: meta.format || 'pdf', title: `Upload Scalev · ${path.basename(folder)}`, folder: path.relative(config.outputDir, folder), folderAbs: folder, steps });

@@ -253,9 +253,10 @@ async function loadOutput() {
       <div class="out-b">
       <div class="scalev">
         <p class="eyebrow">Scalev</p>
-        ${sc.lp_url ? `${linkRow('🌐', 'Link landing page', sc.lp_url)}${linkRow('🛒', 'Link checkout page', sc.checkout_url)}${linkRow('📦', 'Link akses produk', (p.akses && p.akses.produk.url) || sc.produk_url)}${p.akses && p.akses.order_bump ? linkRow('🎁', 'Link akses order bump', p.akses.order_bump.url) : ''}
-          <button class="btn sm block" data-copy="${esc(['LP: ' + sc.lp_url, sc.checkout_url && 'Checkout: ' + sc.checkout_url, ((p.akses && p.akses.produk.url) || sc.produk_url) && 'Produk: ' + ((p.akses && p.akses.produk.url) || sc.produk_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
-          ${sc.catatan ? `<p class="${window.VO_DEMO ? 'demo-warn' : 'muted small'}">${esc(sc.catatan)}</p>` : ''}`
+        ${sc.lp_url ? `${linkRow('🌐', 'Link LP + checkout', sc.lp_url)}${sc.checkout_url && sc.checkout_url !== sc.lp_url ? linkRow('🛒', 'Checkout lama (terpisah)', sc.checkout_url) : ''}${linkRow('📦', 'Link akses produk', (p.akses && p.akses.produk.url) || sc.produk_url)}${p.akses && p.akses.order_bump ? linkRow('🎁', 'Link akses order bump', p.akses.order_bump.url) : ''}
+          <button class="btn sm block" data-copy="${esc(['LP + checkout: ' + sc.lp_url, ((p.akses && p.akses.produk.url) || sc.produk_url) && 'Produk: ' + ((p.akses && p.akses.produk.url) || sc.produk_url)].filter(Boolean).join('\n'))}">Copy semua link</button>
+          ${sc.catatan ? `<p class="${window.VO_DEMO ? 'demo-warn' : 'muted small'}">${esc(sc.catatan)}</p>` : ''}
+          ${running ? '' : `<button class="btn sm block" data-scalev="${esc(p.path)}">Update LP di Scalev</button>`}`
         : running ? `${p.akses ? linkRow('📦', 'Link akses produk', p.akses.produk.url) : ''}<p class="muted">Agent lagi ngerjain. Pantau di <a data-go="antrian">Antrian</a>.</p>`
         : `${p.akses ? linkRow('📦', 'Link akses produk', p.akses.produk.url) : ''}<p class="muted">${sc.status === 'perlu_login' ? '⚠️ Scalev minta login. Login dulu di Chrome Mac, lalu tap tombol di bawah.' : sc.catatan ? esc(sc.catatan) : 'LP belum ke-upload ke Scalev.'}</p>
            <button class="btn primary block" data-scalev="${esc(p.path)}">Upload ke Scalev sekarang <span>→</span></button>`}
@@ -285,7 +286,7 @@ async function loadOutput() {
     try { await api('/api/output/delete', { method: 'POST', body: { folder: b.dataset.delout } }); toast('Output dihapus'); loadOutput(); loadStatus(); } catch (e) { toast(e.message); }
   }));
   $$('[data-scalev]', box).forEach((b) => (b.onclick = async () => {
-    if (!confirm('Upload LP + checkout ke Scalev sekarang? Pastikan Chrome di Mac nyala & udah login Scalev.')) return;
+    if (!confirm('Upload/update LP + checkout (1 halaman) ke Scalev sekarang? Pastikan Chrome di Mac nyala & udah login Scalev.')) return;
     try { await api('/api/scalev', { method: 'POST', body: { folder: b.dataset.scalev } }); toast('Masuk antrian'); await loadStatus(); setTab('antrian'); } catch (e) { toast(e.message); }
   }));
 }

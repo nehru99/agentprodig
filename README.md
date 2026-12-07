@@ -18,7 +18,7 @@ pilih ide, ACC, buka folder produk, preview landing page, chat.
 - **Riset otomatis tiap jam 10:00 WIB**: 30 ide (4 ide untuk P/AI/K/B/T/O, 3 ide untuk C/G), lengkap skor, CPA, Max CPC, ⭐ terbaik, dan TOP 3.
   Kalau jam 10 Mac lagi mati/tidur, riset jalan otomatis begitu Mac nyala lagi (catch-up).
 - **Tap ACC → menu Antrian**: progres 6 tahap kelihatan live (produk → landing page → **upload Scalev via Chrome di Mac** → konten iklan → prompt Custom GPT → ringkasan).
-- **Menu Output**: link **LP, checkout page, dan produk Scalev** (buka/copy), plus file produk (PDF otomatis), konten iklan, prompt Custom GPT. Kalau upload Scalev gagal (misal belum login), ada tombol "Upload ke Scalev sekarang".
+- **Menu Output**: link **LP + checkout Scalev (1 halaman, form checkout nyatu di LP) dan link akses produk** (buka/copy), plus file produk (PDF otomatis), konten iklan, prompt Custom GPT. Kalau upload Scalev gagal (misal belum login), ada tombol "Upload ke Scalev sekarang".
 - **Folder** `Produk/<Nama Produk>/` berisi:
   - `1-Produk/` produk jadi + `Order Bump/`
   - `2-Landing Page/landing-page.html` (Scalev HTML Mode, form pemesanan, tanpa WA)
@@ -61,7 +61,7 @@ Jam riset, jumlah ide, folder output, dan port juga bisa diubah di file itu, lal
 
 ## Catatan
 - Upload Scalev jalan otomatis lewat Claude in Chrome di Mac (Chrome harus nyala & login Scalev). Agent nggak nyentuh rekening/pembayaran. Campaign Ads Manager masih manual (checklist di `RINGKASAN.md`).
-- Agent cuma ngurus **produk, checkout page, dan LP** di Scalev. Meta Pixel nggak disentuh.
+- Agent cuma ngurus **produk dan LP (checkout nyatu di LP)** di Scalev. Meta Pixel nggak disentuh.
 - **Pilihan format produk waktu ACC**: PDF, Web App, atau dua-duanya. File di-hosting di GitHub Pages (repo terpisah, folder acak, noindex). Di Scalev pembeli dapat tombol/teks "Akses / Download produk di sini" yang ngarah ke halaman akses: auto-download PDF atau langsung buka web app. Hapus output = file di GitHub ikut dihapus.
 - **Cancel & hapus** ada di semua menu: cancel job yang lagi jalan, hapus riwayat antrian, hapus output/riset (folder dipindah ke Trash Mac, bisa dikembalikan; produk di Scalev nggak ikut kehapus), stop chat.
 - **Auto update**: tiap commit, demo dibuild ulang (git hook `pre-commit`) dan service di Mac di-restart (`post-commit`). Web/PWA yang lagi kebuka ngecek versi dan reload sendiri ke versi terbaru.

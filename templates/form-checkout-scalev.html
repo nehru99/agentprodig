@@ -1,0 +1,112 @@
+<!--
+TEMPLATE FORM CHECKOUT SCALEV DI DALAM LP (LP + checkout jadi 1 halaman).
+Cara kerja: Scalev HTML Mode nyuntik runtime window.Scalev. Form ini baca produk dari Store Context halaman
+(Scalev.data.get().store.products + paymentMethodOptions) lalu bikin order pakai Scalev.checkout.createOrder().
+WAJIB di Scalev: setting landing page -> Store Context berisi PRODUK UTAMA + PRODUK ORDER BUMP.
+Ganti: teks produk/bump, harga, MAIN_HINT & BUMP_HINT (potongan nama produk di Scalev, huruf kecil), warna kelas Tailwind.
+Semua CTA & sticky CTA cukup href="#form-pemesanan".
+-->
+
+<!-- FORM PEMESANAN (checkout Scalev langsung di halaman ini) -->
+<section id="form-pemesanan" class="px-5 py-12 scroll-mt-4">
+  <div class="max-w-md mx-auto bg-white rounded-3xl shadow-xl p-6 border-t-8 border-teal">
+    <h2 class="h text-2xl font-extrabold text-teal text-center">FORM PEMESANAN</h2>
+    <p class="text-center text-sm text-gray-600 mt-1">Isi nama, email, dan nomor HP. Link produk dikirim otomatis ke email setelah bayar.</p>
+    <form id="orderForm" class="mt-5 space-y-4" novalidate>
+      <div>
+        <label for="fName" class="block text-sm font-bold text-teal mb-1">Nama lengkap</label>
+        <input id="fName" name="name" autocomplete="name" required class="w-full rounded-xl border border-gray-300 px-3 py-3 text-base" placeholder="Nama kamu">
+      </div>
+      <div>
+        <label for="fEmail" class="block text-sm font-bold text-teal mb-1">Email (link produk dikirim ke sini)</label>
+        <input id="fEmail" name="email" type="email" autocomplete="email" required class="w-full rounded-xl border border-gray-300 px-3 py-3 text-base" placeholder="nama@gmail.com">
+      </div>
+      <div>
+        <label for="fPhone" class="block text-sm font-bold text-teal mb-1">Nomor HP</label>
+        <input id="fPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required class="w-full rounded-xl border border-gray-300 px-3 py-3 text-base" placeholder="08xxxxxxxxxx">
+      </div>
+      <label class="flex gap-3 items-start rounded-xl border-2 border-dashed border-gold bg-gold-2 p-3 cursor-pointer">
+        <input id="fBump" type="checkbox" class="mt-1 w-5 h-5 accent-[#0f5e5a]">
+        <span class="text-sm"><b>Ya, tambahkan Paket Seru Ramadan Anak (+Rp24.000)</b><br>Kalender 30 hari, 30 kartu misi kebaikan, dan lembar mewarnai siap print.</span>
+      </label>
+      <div>
+        <p class="text-sm font-bold text-teal mb-2">Metode pembayaran</p>
+        <div id="payList" class="space-y-2 text-sm text-gray-500">Memuat metode pembayaran…</div>
+      </div>
+      <div class="rounded-xl bg-mint p-4 text-sm space-y-1">
+        <div class="flex justify-between"><span>Latihan Puasa Pertama Anak</span><span id="sumMain">Rp99.000</span></div>
+        <div id="sumBumpRow" class="flex justify-between hidden"><span>Paket Seru Ramadan Anak</span><span id="sumBump">Rp24.000</span></div>
+        <div class="flex justify-between font-extrabold text-teal border-t border-teal/20 pt-2 mt-2"><span>Total</span><span id="sumTotal">Rp99.000</span></div>
+        <p class="text-xs text-gray-500 pt-1">Biaya layanan pembayaran (kalau ada) tampil di halaman berikutnya.</p>
+      </div>
+      <p id="formMsg" class="hidden text-sm text-center text-coral font-bold"></p>
+      <button id="submitBtn" type="submit" class="w-full bg-gold text-ink h text-xl font-extrabold py-4 rounded-2xl shadow disabled:opacity-60">Pesan Sekarang →</button>
+      <p class="text-xs text-center text-gray-500">🔒 Data kamu cuma dipakai buat proses pesanan dan kirim link produk.</p>
+    </form>
+  </div>
+</section>
+
+
+<script>
+// ===== Checkout Scalev di halaman ini (runtime window.Scalev, butuh Store Context berisi produk utama + order bump) =====
+document.addEventListener('DOMContentLoaded', function(){
+  var MAIN_HINT='latihan puasa pertama anak', BUMP_HINT='paket seru ramadan';
+  var MAIN_PRICE=99000, BUMP_PRICE=24000;
+  var form=document.getElementById('orderForm'), msg=document.getElementById('formMsg'), btn=document.getElementById('submitBtn');
+  var payList=document.getElementById('payList'), bump=document.getElementById('fBump');
+  var rp=function(n){return 'Rp'+Math.round(Number(n)).toLocaleString('id-ID');};
+  var S=window.Scalev, data=(S&&S.data&&S.data.get)?S.data.get():{store:null};
+  var store=data.store||null, mainV=null, bumpV=null, locked=false;
+  function showMsg(t){msg.textContent=t;msg.classList.toggle('hidden',!t);}
+  if(store&&store.products){
+    store.products.forEach(function(p){
+      var n=(p.name||'').toLowerCase(), v=(p.variants||[])[0];
+      if(!v) return;
+      if(n.indexOf(BUMP_HINT)>-1) bumpV=v; else if(n.indexOf(MAIN_HINT)>-1||!mainV) mainV=v;
+    });
+  }
+  function total(){
+    var m=mainV?Number(mainV.price):MAIN_PRICE, b=bumpV?Number(bumpV.price):BUMP_PRICE;
+    document.getElementById('sumMain').textContent=rp(m);
+    document.getElementById('sumBump').textContent=rp(b);
+    document.getElementById('sumBumpRow').classList.toggle('hidden',!bump.checked);
+    document.getElementById('sumTotal').textContent=rp(m+(bump.checked?b:0));
+  }
+  bump.addEventListener('change',total); total();
+  var opts=(store&&store.paymentMethodOptions)||[];
+  if(opts.length){
+    payList.innerHTML='';
+    opts.forEach(function(o,i){
+      var l=document.createElement('label');
+      l.className='flex items-center gap-3 rounded-xl border border-gray-300 bg-white p-3 cursor-pointer text-ink';
+      l.innerHTML='<input type="radio" name="pay" class="w-5 h-5 accent-[#0f5e5a]" '+(i===0?'checked':'')+'>'+(o.logoUrl?'<img src="'+o.logoUrl+'" alt="" class="h-5 w-auto">':'')+'<span></span>';
+      l.querySelector('input').value=o.value; var lg=l.querySelector('img'); if(lg){lg.onerror=function(){lg.remove();};} l.querySelector('span').textContent=o.display||o.value;
+      payList.appendChild(l);
+    });
+  } else {
+    payList.textContent=S?'Metode pembayaran belum tersedia.':'Form aktif setelah halaman diterbitkan di Scalev.';
+  }
+  form.addEventListener('submit', async function(e){
+    e.preventDefault(); if(locked) return; showMsg('');
+    var name=form.name.value.trim(), email=form.email.value.trim(), phone=form.phone.value.replace(/[^0-9+]/g,'');
+    if(name.length<2) return showMsg('Isi nama dulu ya.');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showMsg('Email belum benar. Link produk dikirim ke email ini.');
+    if(phone.replace(/\D/g,'').length<9) return showMsg('Nomor HP belum benar.');
+    var pay=form.querySelector('input[name=pay]:checked');
+    if(!S||!S.checkout||!mainV) return showMsg('Form belum aktif. Coba muat ulang halaman.');
+    if(!pay) return showMsg('Pilih metode pembayaran.');
+    var items=[{type:'product',variantUniqueId:mainV.uniqueId,quantity:1}];
+    if(bump.checked&&bumpV) items.push({type:'product',variantUniqueId:bumpV.uniqueId,quantity:1});
+    btn.disabled=true; btn.textContent='Memproses…';
+    try{
+      var order=await S.checkout.createOrder({customer:{name:name,phone:phone,email:email},items:items,paymentMethod:pay.value});
+      if(order&&order.redirectUrl){ window.location.href=order.redirectUrl; return; }
+      showMsg('Pesanan dibuat. Cek email kamu buat langkah pembayaran.');
+    }catch(err){
+      if(err&&err.orderOutcome==='unknown'){ locked=true; showMsg('Status pesanan belum pasti. Jangan kirim ulang dulu, cek email kamu beberapa menit lagi.'); btn.textContent='Menunggu konfirmasi'; return; }
+      showMsg((err&&err.message)||'Pesanan gagal dikirim. Coba lagi.');
+      btn.disabled=false; btn.textContent='Pesan Sekarang →';
+    }
+  });
+});
+</script>
